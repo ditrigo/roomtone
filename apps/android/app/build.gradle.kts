@@ -121,7 +121,7 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:5.3.2")
     implementation("com.google.guava:guava:33.8.0-android")
     implementation("com.google.zxing:core:3.5.4")
-    implementation("io.coil-kt.coil3:coil-compose:3.3.0")
+    implementation("io.coil-kt.coil3:coil-compose:3.7.0")
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.3.0")
 
     val media = "1.11.1"
