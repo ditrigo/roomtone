@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+# Provision the same owner name in both services using Navidrome's private interface.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+mode=(--no-recreate)
+password_file=
+while (($#)); do
+  case "$1" in
+    --reconcile) mode=() ;;
+    --password-file)
+      if (($# < 2)) || [[ ! -f "$2" || ! -r "$2" ]]; then
+        printf '%s\n' 'Supply a readable password file.' >&2
+        exit 2
+      fi
+      password_file="$(realpath -- "$2")"
+      shift
+      ;;
+    *) printf 'usage: %s [--reconcile] [--password-file FILE]\n' "$0" >&2; exit 2 ;;
+  esac
+  shift
+done
+
+owner="$(docker compose config --environment | sed -n 's/^ROOMTONE_ADMIN=//p')"
+if [[ ! "$owner" =~ ^[a-zA-Z0-9][a-zA-Z0-9_.@-]{0,63}$ ]]; then
+  printf '%s\n' 'Set a valid ROOMTONE_ADMIN in .env or in the environment.' >&2
+  exit 1
+fi
+
+docker compose up -d "${mode[@]}" navidrome
+for ((attempt=0; attempt<30; attempt++)); do
+  if users="$(docker compose exec -T navidrome /app/navidrome --nobanner user list 2>/dev/null)"; then
+    break
+  fi
+  sleep 1
+done
+if ((attempt == 30)); then
+  printf '%s\n' 'Check the Navidrome data directory and run ./scripts/setup-owner again.' >&2
+  exit 1
+fi
+owner_state="$(python3 -c '
+import csv, sys
+rows = list(csv.DictReader(sys.stdin))
+user = next((row for row in rows if row["username"].casefold() == sys.argv[1].casefold()), None)
+if user:
+    print("admin" if user["admin"] == "true" else "listener")
+else:
+    print("other" if rows else "empty")
+' "$owner" <<<"$users")"
+if [[ "$owner_state" == admin ]]; then
+  printf 'The music account %s already exists. Sign in using its existing password.\n' "$owner"
+  exit 0
+fi
+if [[ "$owner_state" == listener ]]; then
+  printf 'The existing account %s has listener access. To make it the music owner, run:\n' "$owner" >&2
+  printf '  docker compose exec navidrome /app/navidrome user edit --user %s --set-admin\n' "$owner" >&2
+  exit 1
+fi
+printf 'Set the password you will use to sign in as %s.\n' "$owner"
+if [[ "$owner_state" == other ]]; then
+  # The first-owner endpoint only accepts an empty account database.
+  if [[ -n "$password_file" ]]; then
+    printf '%s\n' 'An owner already exists in Navidrome. Run setup-owner interactively to add a different administrator.' >&2
+    exit 1
+  fi
+  docker compose exec navidrome /app/navidrome user create --username "$owner" --admin
+  exit
+fi
+
+if [[ -n "$password_file" ]]; then
+  owner_password="$(<"$password_file")"
+  repeated_password="$owner_password"
+else
+  read -r -s -p 'Enter new password: ' owner_password
+  printf '\n'
+  read -r -s -p 'Confirm new password: ' repeated_password
+  printf '\n'
+fi
+if [[ -z "$owner_password" || "$owner_password" != "$repeated_password" || "$owner_password" =~ [[:cntrl:]] ]]; then
+  printf '%s\n' 'Enter the same nonempty password twice, using printable characters.' >&2
+  exit 1
+fi
+# Keep the password in stdin and in the service's private tmpfs for the request.
+owner_password="${owner_password//\\/\\\\}"
+owner_password="${owner_password//\"/\\\"}"
+if ! printf '{"username":"%s","password":"%s"}' "$owner" "$owner_password" |
+  docker compose exec -T navidrome sh -eu -c '
+    umask 077
+    payload="$(mktemp /tmp/roomtone-owner.XXXXXX)"
+    trap "rm -f -- \"\$payload\"" EXIT
+    cat > "$payload"
+    wget -q -O /dev/null --header="Content-Type: application/json" --post-file="$payload" http://127.0.0.1:4533/auth/createAdmin
+  '; then
+  printf '%s\n' 'The music service could not create the owner. Check docker compose logs navidrome and run ./scripts/setup-owner again.' >&2
+  exit 1
+fi
+printf 'Owner %s is ready. Sign in using the password you just set.\n' "$owner"

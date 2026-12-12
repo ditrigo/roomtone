@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Generate a separate scale fixture with one short FLAC per artist.
+set -euo pipefail
+target="${1:?usage: make-catalog-test-library DESTINATION}"
+mkdir -p "$target"
+reference="$(mktemp --suffix=.flac)"
+trap 'rm -f -- "$reference"' EXIT
+ffmpeg -v error -y -f lavfi -i 'sine=frequency=220:duration=1' "$reference"
+python3 - "$reference" "$target" <<'PY'
+from pathlib import Path
+import struct
+import sys
+
+reference = Path(sys.argv[1]).read_bytes()
+target = Path(sys.argv[2])
+if any(target.iterdir()):
+    raise SystemExit("Choose an empty directory for the synthetic catalog.")
+if reference[:8] != b"fLaC\x00\x00\x00\x22":
+    raise ValueError("Expected FFmpeg FLAC with STREAMINFO as its first metadata block")
+
+offset = 4
+while True:
+    header = reference[offset]
+    offset += 4 + int.from_bytes(reference[offset + 1:offset + 4], "big")
+    if header & 128:
+        break
+frames = reference[offset:]
+stream_info = reference[:42]
+
+
+def block_string(value):
+    return struct.pack("<I", len(value)) + value
+
+
+for index in range(2600):
+    artist = f"Performer {index:04d}"
+    genre = ["Ambient", "Jazz", "Rock"][index % 3]
+    comments = [
+        f"TITLE=Scale track {index:04d}", f"ARTIST={artist}", f"ALBUMARTIST={artist}",
+        f"ALBUM=Collection {index:04d}", f"DATE={1995 + index % 30}", f"GENRE={genre}", "TRACKNUMBER=1",
+    ]
+    metadata = block_string(b"Roomtone synthetic") + struct.pack("<I", len(comments))
+    metadata += b"".join(block_string(comment.encode()) for comment in comments)
+    # The high bit marks the final metadata block, and 4 identifies Vorbis comments.
+    tags = bytes([0x84]) + len(metadata).to_bytes(3, "big") + metadata
+    folder = target / f"{index // 100:03d}"
+    folder.mkdir(exist_ok=True)
+    (folder / f"{index:04d}.flac").write_bytes(stream_info + tags + frames)
+PY

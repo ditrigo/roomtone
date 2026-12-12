@@ -1,0 +1,108 @@
+openapi: 3.1.0
+info:
+  title: Roomtone external metadata provider
+  version: 1.0.0
+servers:
+  - url: http://metadata-provider:8081
+paths:
+  /v1/search:
+    get:
+      operationId: search
+      parameters:
+        - {$ref: '#/components/parameters/Kind'}
+        - name: q
+          in: query
+          required: true
+          schema: {type: string, minLength: 1, maxLength: 200}
+        - name: artist
+          in: query
+          schema: {type: string, maxLength: 200}
+      responses:
+        '200': {$ref: '#/components/responses/Records'}
+        '429': {$ref: '#/components/responses/RateLimit'}
+  /v1/records/{kind}/{id}:
+    get:
+      operationId: lookup
+      parameters:
+        - name: kind
+          in: path
+          required: true
+          schema: {$ref: './openapi.yaml#/components/schemas/MetadataKind'}
+        - {$ref: '#/components/parameters/Id'}
+      responses:
+        '200': {$ref: '#/components/responses/Record'}
+        '404': {$ref: '#/components/responses/Missing'}
+        '429': {$ref: '#/components/responses/RateLimit'}
+  /v1/isrc/{isrc}:
+    get:
+      operationId: lookupISRC
+      description: Optional portable identifier lookup.
+      parameters:
+        - name: isrc
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        '200': {$ref: '#/components/responses/Record'}
+        '404': {$ref: '#/components/responses/Missing'}
+        '429': {$ref: '#/components/responses/RateLimit'}
+  /v1/albums/{id}/tracks:
+    get:
+      operationId: albumTracks
+      description: Optional ordered list of track records.
+      parameters:
+        - {$ref: '#/components/parameters/Id'}
+      responses:
+        '200': {$ref: '#/components/responses/Records'}
+        '404': {$ref: '#/components/responses/Missing'}
+        '429': {$ref: '#/components/responses/RateLimit'}
+  /v1/artists/{id}/top:
+    get:
+      operationId: artistTopTracks
+      description: Optional list of popular track records.
+      parameters:
+        - {$ref: '#/components/parameters/Id'}
+      responses:
+        '200': {$ref: '#/components/responses/Records'}
+        '404': {$ref: '#/components/responses/Missing'}
+        '429': {$ref: '#/components/responses/RateLimit'}
+  /v1/artists/{id}/related:
+    get:
+      operationId: artistRelated
+      description: Optional list of related artist records.
+      parameters:
+        - {$ref: '#/components/parameters/Id'}
+      responses:
+        '200': {$ref: '#/components/responses/Records'}
+        '404': {$ref: '#/components/responses/Missing'}
+        '429': {$ref: '#/components/responses/RateLimit'}
+components:
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: {$ref: './openapi.yaml#/components/schemas/MetadataSourceId'}
+    Kind:
+      name: kind
+      in: query
+      required: true
+      schema: {$ref: './openapi.yaml#/components/schemas/MetadataKind'}
+  responses:
+    Record:
+      description: Metadata record
+      content:
+        application/json:
+          schema: {$ref: './openapi.yaml#/components/schemas/SourceMetadata'}
+    Records:
+      description: Up to 500 records or an empty array
+      content:
+        application/json:
+          schema:
+            type: array
+            maxItems: 500
+            items: {$ref: './openapi.yaml#/components/schemas/SourceMetadata'}
+    Missing:
+      description: Record not found or optional operation unavailable
+    RateLimit:
+      description: Provider is throttled

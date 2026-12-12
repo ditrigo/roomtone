@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="catalog_all_tracks">All tracks</string>
+    <string name="catalog_recent_tracks">Recently uploaded</string>
+    <string name="catalog_duplicates">Possible duplicates</string>
+    <string name="catalog_find_duplicates">Find duplicates</string>
+    <string name="catalog_no_duplicates">No possible duplicates found</string>
+    <string name="catalog_no_matches">No matching tracks</string>
+    <string name="catalog_no_imports">No uploaded tracks yet</string>
+    <string name="catalog_title">Track title</string>
+    <string name="catalog_year">Release year</string>
+    <string name="catalog_genre">Genre</string>
+    <string name="catalog_all_years">All years</string>
+    <string name="catalog_all_genres">All genres</string>
+    <string name="catalog_load_more">Load more</string>
+    <string name="catalog_loading">Loading…</string>
+    <string name="catalog_edit_track">Edit metadata and cover</string>
+    <string name="catalog_override_note">Roomtone displays these corrections while keeping the original audio file unchanged.</string>
+    <string name="catalog_original_tags">Restore original tags</string>
+    <string name="catalog_original_cover">Restore original cover</string>
+    <string name="catalog_replace_cover">Replace cover (PNG or JPEG)</string>
+    <string name="catalog_save_tags">Save tags</string>
+    <string name="catalog_cancel">Cancel</string>
+    <string name="catalog_cover_invalid">Choose a PNG or JPEG up to 4096 pixels per side.</string>
+    <string name="catalog_cover_too_large">Choose an image up to 5 MB.</string>
+    <string name="album_add_tracks">Add tracks</string>
+    <string name="album_find_tracks">Title, artist or album</string>
+    <string name="album_select_matches">Select all matches</string>
+    <string name="album_add_selected">Add selected</string>
+    <string name="play_similar">Play with similar tracks</string>
+    <string name="no_similar">No other tracks in your library yet.</string>
+    <string name="album_clear_matches">Clear matches</string>
+    <string name="upload_playlist">Playlist for all files</string>
+    <string name="library_only">Library only</string>
+    <string name="my_radio">My radio</string>
+    <string name="daily_mix">Daily mix</string>
+    <string name="crossfade">Crossfade · 5 seconds</string>
+    <string name="import_in_playlist">Added to playlist</string>
+    <string name="import_playlist_pending">Waiting to add to playlist</string>
+    <string name="import_playlist_failed">Playlist unavailable or full</string>
+    <string name="picker_selected">Selected %1$d</string>
+    <string name="picker_clear">Clear selection</string>
+    <string name="picker_none">No tracks selected yet</string>
+    <string name="picker_all_added">All library tracks are already in this playlist</string>
+    <string name="picker_capacity">A playlist can hold up to 10,000 tracks.</string>
+    <plurals name="artist_track_count">
+        <item quantity="one">%1$d track</item>
+        <item quantity="other">%1$d tracks</item>
+    </plurals>
+    <plurals name="artist_album_count">
+        <item quantity="one">%1$d album</item>
+        <item quantity="other">%1$d albums</item>
+    </plurals>
+</resources>

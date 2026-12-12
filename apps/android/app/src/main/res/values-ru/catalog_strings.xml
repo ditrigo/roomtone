@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="catalog_all_tracks">Все треки</string>
+    <string name="catalog_recent_tracks">Недавно загруженные</string>
+    <string name="catalog_duplicates">Возможные дубликаты</string>
+    <string name="catalog_find_duplicates">Найти дубликаты</string>
+    <string name="catalog_no_duplicates">Возможных дубликатов нет</string>
+    <string name="catalog_no_matches">Подходящих треков нет</string>
+    <string name="catalog_no_imports">Загруженных треков пока нет</string>
+    <string name="catalog_title">Название трека</string>
+    <string name="catalog_year">Год выпуска</string>
+    <string name="catalog_genre">Жанр</string>
+    <string name="catalog_all_years">Все годы</string>
+    <string name="catalog_all_genres">Все жанры</string>
+    <string name="catalog_load_more">Загрузить ещё</string>
+    <string name="catalog_loading">Загрузка…</string>
+    <string name="catalog_edit_track">Изменить теги и обложку</string>
+    <string name="catalog_override_note">Roomtone показывает эти исправления и хранит исходный аудиофайл без изменений.</string>
+    <string name="catalog_original_tags">Вернуть исходные теги</string>
+    <string name="catalog_original_cover">Вернуть исходную обложку</string>
+    <string name="catalog_replace_cover">Заменить обложку (PNG или JPEG)</string>
+    <string name="catalog_save_tags">Сохранить теги</string>
+    <string name="catalog_cancel">Отмена</string>
+    <string name="catalog_cover_invalid">Выберите PNG или JPEG размером не более 4096 пикселей по каждой стороне.</string>
+    <string name="catalog_cover_too_large">Выберите изображение размером не более 5 МБ.</string>
+    <string name="album_add_tracks">Добавить треки</string>
+    <string name="album_find_tracks">Название, исполнитель или альбом</string>
+    <string name="album_select_matches">Выбрать все найденные</string>
+    <string name="album_add_selected">Добавить выбранные</string>
+    <string name="play_similar">Слушать с похожими треками</string>
+    <string name="no_similar">В медиатеке пока нет других треков.</string>
+    <string name="album_clear_matches">Снять выбор найденных</string>
+    <string name="upload_playlist">Плейлист для всех файлов</string>
+    <string name="library_only">Только в медиатеку</string>
+    <string name="my_radio">Мой эфир</string>
+    <string name="daily_mix">Микс дня</string>
+    <string name="crossfade">Плавный переход · 5 секунд</string>
+    <string name="import_in_playlist">Добавлено в плейлист</string>
+    <string name="import_playlist_pending">Ожидает добавления в плейлист</string>
+    <string name="import_playlist_failed">Плейлист недоступен или заполнен</string>
+    <string name="picker_selected">Выбранные %1$d</string>
+    <string name="picker_clear">Снять выбор</string>
+    <string name="picker_none">Пока ничего не выбрано</string>
+    <string name="picker_all_added">Все треки медиатеки уже в плейлисте</string>
+    <string name="picker_capacity">В плейлисте может быть до 10 000 треков.</string>
+    <plurals name="artist_track_count">
+        <item quantity="one">%1$d трек</item>
+        <item quantity="few">%1$d трека</item>
+        <item quantity="many">%1$d треков</item>
+        <item quantity="other">%1$d трека</item>
+    </plurals>
+    <plurals name="artist_album_count">
+        <item quantity="one">%1$d альбом</item>
+        <item quantity="few">%1$d альбома</item>
+        <item quantity="many">%1$d альбомов</item>
+        <item quantity="other">%1$d альбома</item>
+    </plurals>
+</resources>

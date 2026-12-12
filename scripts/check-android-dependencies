@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+scan="$({ command -v "${OSV_SCANNER:-osv-scanner}"; } || true)"
+if [[ -z "$scan" ]]; then
+  printf '%s\n' 'Install OSV-Scanner, or set OSV_SCANNER to its executable.' >&2
+  exit 2
+fi
+scratch="$(mktemp -d)"
+trap 'rm -rf "$scratch"' EXIT
+lock=apps/android/app/gradle.lockfile
+# Scan the packages resolved for the shipped APK as a release gate.
+awk -F= '$2 ~ /(^|,)releaseRuntimeClasspath(,|$)/' "$lock" >"$scratch/gradle.lockfile"
+test -s "$scratch/gradle.lockfile"
+"$scan" scan source --lockfile "$scratch/gradle.lockfile"

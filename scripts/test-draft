@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# No network. Exercise the release gate against a disposable gh stand-in.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+temp=$(mktemp -d)
+trap 'rm -rf -- "$temp"' EXIT
+export PATH="$temp:$PATH" DRAFT="$temp/draft"
+mkdir "$DRAFT" "$temp/files"
+cat >"$temp/gh" <<'STUB'
+#!/usr/bin/env bash
+set -eu
+case "$2" in
+  view) if [[ $5 == isDraft ]]; then echo true; else echo "Test notes"; fi ;;
+  upload) shift 4; cp "$@" "$DRAFT/" ;;
+  download) cp "$DRAFT"/* "$5/"; if [[ -v CORRUPT ]]; then echo broken >"$5/roomtone-compose.tar.gz"; fi ;;
+  edit) test "$6" = --draft=false; cp "$5" "$DRAFT/published" ;;
+  *) exit 1 ;;
+esac
+STUB
+chmod +x "$temp/gh"
+for file in roomtone-{audio-sources,compose,source}.tar.gz; do
+  (cd "$temp/files" && echo example > "$file" && sha256sum "$file" > "$file.sha256")
+done
+if CORRUPT=1 ./scripts/publish-draft v0.0.0 "$temp/files"; then exit 1; fi
+test ! -e "$DRAFT/published"
+echo leftover >"$DRAFT/roomtone.apk"
+if ./scripts/publish-draft v0.0.0 "$temp/files"; then exit 1; fi
+test ! -e "$DRAFT/published"
+mv "$DRAFT/roomtone.apk" "$temp/leftover"
+mv "$temp/files/roomtone-source.tar.gz" "$temp/"
+if ./scripts/publish-draft v0.0.0 "$temp/files"; then exit 1; fi
+test ! -e "$DRAFT/published"
+mv "$temp/roomtone-source.tar.gz" "$temp/files/"
+./scripts/publish-draft v0.0.0 "$temp/files"
+grep -q 'does not include a signed Android APK' "$DRAFT/published"
+echo "Damaged download, unexpected APK and missing sources blocked. Complete draft accepted."

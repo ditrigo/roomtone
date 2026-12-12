@@ -1,0 +1,14 @@
+[Scanner]
+ArtistSplitExceptions = ["Tyler, The Creator", "Earth, Wind & Fire", "Blood, Sweat & Tears", "Emerson, Lake & Palmer", "Crosby, Stills & Nash", "Crosby, Stills, Nash & Young"]
+
+[Tags.artist]
+Split = [" / ", " feat. ", " feat ", " ft. ", " ft ", "; ", ", "]
+
+[Tags.albumartist]
+Split = [" / ", " feat. ", " feat ", " ft. ", " ft ", "; ", ", "]
+
+[Tags.artists]
+Split = [", "]
+
+[Tags.albumartists]
+Split = [", "]

@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Requires a disposable emulator with no Roomtone Debug installation.
+set -euo pipefail
+previous=$(realpath "${1:?previous debug APK}")
+port=${2:-18082}
+[[ "$port" =~ ^[0-9]+$ ]]
+cd "$(dirname "$0")/../apps/android/app/build/outputs/apk"
+serial=$(adb get-serialno)
+[[ "$serial" == emulator-* ]] || { echo "Select a disposable Android emulator." >&2; exit 1; }
+export ANDROID_SERIAL=$serial
+package=com.roomtone.app.debug
+for id in "$package" "$package.test"; do
+  if adb shell pm path "$id" | grep -q '^package:'; then
+    echo "Use a fresh emulator without $id." >&2
+    exit 1
+  fi
+done
+cleanup() {
+  adb shell cmd connectivity airplane-mode disable
+  adb shell svc wifi enable
+  adb shell svc data enable
+  if [[ -n "${forwarded:-}" ]]; then adb reverse --remove "tcp:$port" || true; fi
+  adb uninstall "$package.test" || true
+  adb uninstall "$package" || true
+}
+trap cleanup EXIT
+instrument() {
+  local output
+  output=$(adb shell am instrument -w -e class com.roomtone.app.UpgradeFlowTest \
+    -e roomtoneUpgrade "$1" -e roomtoneUrl "http://127.0.0.1:$port" \
+    "$package.test/androidx.test.runner.AndroidJUnitRunner")
+  printf '%s\n' "$output"
+  grep -Fq 'OK (1 test)' <<<"$output"
+}
+adb reverse "tcp:$port" "tcp:$port"
+forwarded=yes
+adb install -g "$previous"
+adb install -g androidTest/debug/app-debug-androidTest.apk
+instrument seed
+adb shell cmd connectivity airplane-mode enable
+adb shell svc wifi disable
+adb shell svc data disable
+adb reverse --remove "tcp:$port"
+unset forwarded
+adb install -r -g debug/app-debug.apk
+instrument verify

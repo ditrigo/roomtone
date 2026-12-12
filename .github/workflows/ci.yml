@@ -1,0 +1,384 @@
+name: Roomtone
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: roomtone-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  backend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/backend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: apps/backend/go.mod
+          cache-dependency-path: apps/backend/go.sum
+      - run: test -z "$(gofmt -l .)"
+      - run: go vet ./... && go test -race ./...
+      - run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22.23.5'
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - run: npm ci
+      - run: npm run contract && git diff --exit-code -- src/generated/api.ts
+      - run: npm run lint && npm test && npm run build
+      - run: npm audit --audit-level=high
+
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    defaults:
+      run:
+        working-directory: apps/android
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: platform-tools platforms;android-36 build-tools;36.0.0
+      - run: ./gradlew :app:ktlintCheck :app:detekt :app:lintDebug :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease
+      - name: Scan Android dependencies
+        working-directory: .
+        run: |
+          scanner="$RUNNER_TEMP/osv-scanner"
+          curl -fLsS --retry 3 https://github.com/google/osv-scanner/releases/download/v2.7.1/osv-scanner_linux_amd64 -o "$scanner"
+          printf '%s  %s\n' 'fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8' "$scanner" | sha256sum -c -
+          chmod +x "$scanner"
+          scan_status=0
+          "$scanner" scan source --format json --lockfile apps/android/app/gradle.lockfile \
+            >apps/android/app/build/reports/android-dependency-audit.json || scan_status=$?
+          test "$scan_status" -le 1
+          OSV_SCANNER="$scanner" ./scripts/check-android-dependencies
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: android-build
+          path: |
+            apps/android/app/build/outputs/apk/
+            apps/android/app/build/reports/
+          retention-days: 7
+
+  integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    needs: [backend, web, android]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22.23.5'
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - name: Install fixture and browser tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg zbar-tools
+          npm ci --prefix apps/web
+          (cd apps/web && npx playwright install --with-deps chromium)
+      - run: python3 scripts/test-package.py
+      - run: ./scripts/test-draft
+      - run: python3 examples/metadata-provider/test_provider.py
+      - name: Upgrade from previous release and roll back
+        run: |
+          previous=$(git tag --merged HEAD --sort=-v:refname --list 'v[0-9]*' | awk -v current="$GITHUB_REF_NAME" '$0 != current && $0 ~ /^v[0-9]+[.][0-9]+[.][0-9]+$/ {print; exit}')
+          if [[ -n "$previous" ]] && git cat-file -e "$previous:scripts/package-install.py" 2>/dev/null; then
+            ./scripts/test-upgrade "$previous"
+            echo "PREVIOUS_TAG=$previous" >> "$GITHUB_ENV"
+          else
+            echo "::notice::No earlier install bundle in this history"
+          fi
+      - name: Verify live services and browser
+        run: |
+          ./scripts/test-stack up
+          python3 scripts/api-smoke.py
+          python3 scripts/test-imports.py
+          npm --prefix apps/web run test:e2e
+      - name: Verify backup and restore
+        run: ./scripts/test-empty-install
+      - name: Free disk space for the emulator
+        run: |
+          docker builder prune --all --force
+          if [[ "$RUNNER_ENVIRONMENT" == "github-hosted" ]]; then
+            sudo rm -rf -- /usr/share/dotnet /usr/local/.ghcup /opt/ghc /usr/share/swift
+          fi
+          df -h .
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: platform-tools platforms;android-36 build-tools;36.0.0
+      - name: Assemble Android test APKs before starting the emulator
+        working-directory: apps/android
+        run: |
+          if [[ -n "${PREVIOUS_TAG:-}" ]]; then
+            previous_dir="$RUNNER_TEMP/previous"
+            mkdir -p "$previous_dir"
+            git -C ../.. archive "$PREVIOUS_TAG" apps/android LICENSE contracts | tar -x -C "$previous_dir"
+            (cd "$previous_dir/apps/android" && ./gradlew --no-configuration-cache :app:assembleDebug)
+            echo "PREVIOUS_ANDROID_APK=$previous_dir/apps/android/app/build/outputs/apk/debug/app-debug.apk" >> "$GITHUB_ENV"
+          fi
+          ./gradlew --no-configuration-cache :app:assembleDebug :app:assembleDebugAndroidTest
+          ./gradlew --stop
+      - name: Enable KVM for the emulator
+        run: |
+          printf '%s\n' 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' |
+            sudo tee /etc/udev/rules.d/99-roomtone-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader
+          script: >
+            (if [ -n "${PREVIOUS_ANDROID_APK:-}" ]; then ./scripts/test-android-upgrade "$PREVIOUS_ANDROID_APK"; fi) &&
+            (cd apps/android && ./gradlew --no-configuration-cache :app:connectedDebugAndroidTest
+            -Pandroid.testInstrumentationRunnerArguments.class=com.roomtone.app.PlaybackQueueFlowTest
+            -Pandroid.testInstrumentationRunnerArguments.roomtoneUrl=http://10.0.2.2:18082 &&
+            adb reverse tcp:18082 tcp:18082 &&
+            ./gradlew --no-configuration-cache :app:connectedDebugAndroidTest
+            -Pandroid.testInstrumentationRunnerArguments.notClass=com.roomtone.app.PlaybackQueueFlowTest
+            -Pandroid.testInstrumentationRunnerArguments.roomtoneUrl=http://127.0.0.1:18082) || {
+            adb logcat -d -b crash > .local/android-crashes.log || true;
+            adb shell dumpsys activity exit-info com.roomtone.app.debug > .local/android-exits.log || true;
+            exit 1;
+            }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: integration-diagnostics
+          path: |
+            apps/web/playwright-report/
+            apps/web/test-results/
+            apps/android/app/build/reports/androidTests/
+            apps/android/app/build/outputs/androidTest-results/
+            .local/android-crashes.log
+            .local/android-exits.log
+          retention-days: 7
+      - name: Stop the isolated stack
+        if: always()
+        run: ./scripts/test-stack down
+
+  release-config:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      signing-ready: ${{ steps.signing.outputs.ready }}
+    steps:
+      - name: Check whether Android signing is configured
+        id: signing
+        env:
+          SIGNING_READY: ${{ secrets.ROOMTONE_KEYSTORE_BASE64 != '' && secrets.ROOMTONE_STORE_PASSWORD != '' && secrets.ROOMTONE_KEY_ALIAS != '' && secrets.ROOMTONE_KEY_PASSWORD != '' }}
+        run: printf 'ready=%s\n' "$SIGNING_READY" >> "$GITHUB_OUTPUT"
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [backend, web, android, integration, release-config]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        if: needs.release-config.outputs.signing-ready == 'true'
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        if: needs.release-config.outputs.signing-ready == 'true'
+        with:
+          packages: platform-tools platforms;android-36 build-tools;36.0.0
+      - name: Build signed APK
+        if: needs.release-config.outputs.signing-ready == 'true'
+        working-directory: apps/android
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ROOMTONE_KEYSTORE_BASE64 }}
+          ROOMTONE_STORE_PASSWORD: ${{ secrets.ROOMTONE_STORE_PASSWORD }}
+          ROOMTONE_KEY_ALIAS: ${{ secrets.ROOMTONE_KEY_ALIAS }}
+          ROOMTONE_KEY_PASSWORD: ${{ secrets.ROOMTONE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          if [[ -z "$KEYSTORE_BASE64" || -z "$ROOMTONE_STORE_PASSWORD" || -z "$ROOMTONE_KEY_ALIAS" || -z "$ROOMTONE_KEY_PASSWORD" ]]; then
+            echo "Set the four Android signing secrets before publishing a release." >&2
+            exit 1
+          fi
+          export ROOMTONE_KEYSTORE="$(mktemp "$RUNNER_TEMP/roomtone-key.XXXXXX")"
+          trap 'rm -f "$ROOMTONE_KEYSTORE"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode >"$ROOMTONE_KEYSTORE"
+          unset KEYSTORE_BASE64
+          ./gradlew --no-configuration-cache :app:assembleRelease -ProomtoneVersion="${GITHUB_REF_NAME#v}"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify app/build/outputs/apk/release/app-release.apk
+          mkdir -p "$RUNNER_TEMP/roomtone-release"
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/roomtone-release/roomtone.apk"
+          (cd "$RUNNER_TEMP/roomtone-release" && sha256sum roomtone.apk >roomtone.apk.sha256)
+      - name: Check APK version and signing continuity
+        if: needs.release-config.outputs.signing-ready == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          previous=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '.[] | select(.draft == false and any(.assets[]; .name == "roomtone.apk")) | .tag_name' |
+            awk '/^v[0-9]+[.][0-9]+[.][0-9]+$/' | sort -Vr | sed -n '1p')
+          older=()
+          if [[ -n "$previous" ]]; then
+            gh release download "$previous" --pattern roomtone.apk --dir "$RUNNER_TEMP/previous-apk"
+            older=("$RUNNER_TEMP/previous-apk/roomtone.apk")
+          fi
+          ./scripts/check-apk-update "$RUNNER_TEMP/roomtone-release/roomtone.apk" "${GITHUB_REF_NAME#v}" "${older[@]}"
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
+        with:
+          platforms: arm64
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Package exact Alpine sources
+        run: |
+          release_dir="$RUNNER_TEMP/roomtone-release"
+          inventory_dir="$RUNNER_TEMP/roomtone-inventory"
+          mkdir -p "$release_dir"
+          docker buildx build --target audio-source-inventory --platform linux/amd64,linux/arm64 \
+            --output "type=local,dest=$inventory_dir" --file infra/Dockerfile .
+          python3 scripts/package-audio-sources.py --series v3.22 \
+            --output "$release_dir/roomtone-audio-sources.tar.gz" \
+            "$inventory_dir"/*/third-party-audio-sources.tsv
+      - name: Verify tag and archive the corresponding source
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+[.][0-9]+[.][0-9]+$ ]]
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse "refs/tags/$GITHUB_REF_NAME^{commit}")" = "$GITHUB_SHA"
+          git diff --exit-code HEAD
+          archive="$RUNNER_TEMP/roomtone-release/roomtone-source.tar.gz"
+          git archive --prefix=roomtone/ --format=tar "$GITHUB_SHA" | gzip -n > "$archive"
+          gzip -dc "$archive" > "$RUNNER_TEMP/roomtone-source.tar"
+          test "$(git get-tar-commit-id < "$RUNNER_TEMP/roomtone-source.tar")" = "$GITHUB_SHA"
+      - name: Prepare release draft
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            test "$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft)" = true
+          else
+            gh release create "$GITHUB_REF_NAME" --draft --verify-tag --generate-notes
+          fi
+      - name: Publish the OCI image
+        run: |
+          release_dir="$RUNNER_TEMP/roomtone-release"
+          release_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/tag/${GITHUB_REF_NAME}"
+          android=()
+          if [[ -f "$release_dir/roomtone.apk.sha256" ]]; then
+            android=(--build-arg "VITE_ANDROID_VERSION=${GITHUB_REF_NAME#v}"
+              --build-arg "VITE_ANDROID_APK=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/roomtone.apk"
+              --build-arg "VITE_ANDROID_SHA256=$(cut -d' ' -f1 "$release_dir/roomtone.apk.sha256")")
+          fi
+          docker buildx build "${android[@]}" \
+            --build-arg "VITE_SOURCE_URL=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/tree/${GITHUB_REF_NAME}" \
+            --build-arg "ROOMTONE_VERSION=${GITHUB_REF_NAME}" --build-arg "ROOMTONE_REVISION=${GITHUB_SHA}" \
+            --push --platform linux/amd64,linux/arm64 \
+            --file infra/Dockerfile --tag "ghcr.io/${GITHUB_REPOSITORY,,}:${GITHUB_REF_NAME}" \
+            --label "org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
+            --label "org.opencontainers.image.licenses=AGPL-3.0-only" \
+            --label "org.opencontainers.image.documentation=$release_url" \
+            --sbom=true --provenance=true .
+      - name: Verify image and assemble release assets
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}:$GITHUB_REF_NAME"
+          release_dir="$RUNNER_TEMP/roomtone-release"
+          docker buildx imagetools inspect --raw "$image" > "$RUNNER_TEMP/index.json"
+          for arch in amd64 arm64; do
+            jq -e --arg arch "$arch" 'any(.manifests[]; .platform.os == "linux" and .platform.architecture == $arch)' "$RUNNER_TEMP/index.json"
+          done
+          python3 scripts/package-install.py --image "$image" --output "$release_dir/roomtone-compose.tar.gz"
+          cd "$release_dir"
+          test "$(tar -xOf roomtone-compose.tar.gz roomtone/release.json | jq -r .image)" = "$image"
+          tar -tzf roomtone-audio-sources.tar.gz >/dev/null
+          for archive in roomtone-{audio-sources,compose,source}.tar.gz; do
+            sha256sum "$archive" > "$archive.sha256"
+          done
+          sha256sum -c ./*.sha256
+      - name: Upload, verify and publish complete release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: ./scripts/publish-draft "$GITHUB_REF_NAME" "$RUNNER_TEMP/roomtone-release"
+
+  public-install:
+    if: github.event.repository.private == false
+    needs: release
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.0.1
+        with:
+          node-version: '22.23.5'
+      - name: Install public bundle without registry or release credentials
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg zbar-tools
+          npm ci --prefix apps/web
+          (cd apps/web && npx playwright install --with-deps chromium)
+          previous=$(git tag --merged HEAD --sort=-v:refname --list 'v[0-9]*' | awk -v current="$GITHUB_REF_NAME" '$0 != current && $0 ~ /^v[0-9]+[.][0-9]+[.][0-9]+$/ {print; exit}')
+          ./scripts/test-public-install "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" "$previous"

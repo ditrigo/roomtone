@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Each run starts with a new database and empty external and managed directories.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+mkdir -p .local
+export ROOMTONE_FIXTURE_DIR
+ROOMTONE_FIXTURE_DIR="$(mktemp -d "$PWD/.local/empty-install-XXXXXXXX")"
+export ROOMTONE_TEST_PROJECT="roomtone-$(basename "$ROOMTONE_FIXTURE_DIR" | tr '[:upper:]' '[:lower:]')"
+export ROOMTONE_TEST_EMPTY=1 ROOMTONE_TEST_HTTP_PORT=18980 ROOMTONE_TEST_HTTPS_PORT=18943 ROOMTONE_TEST_ANDROID_PORT=18982
+export ROOMTONE_TEST_EDGE_SUBNET=10.239.61.0/24 ROOMTONE_TEST_APP_SUBNET=10.239.62.0/24 ROOMTONE_TEST_MUSIC_SUBNET=10.239.63.0/24
+export ROOMTONE_TEST_URL=https://localhost:18943
+compose=(docker compose --env-file "$ROOMTONE_FIXTURE_DIR/compose.env" -p "$ROOMTONE_TEST_PROJECT" -f compose.yaml -f infra/compose.test.yaml)
+cleanup() {
+  if [[ -f "$ROOMTONE_FIXTURE_DIR/compose.env" ]]; then
+    "${compose[@]}" down --volumes
+  fi
+}
+trap cleanup EXIT
+./scripts/test-stack up
+(cd apps/web && ROOMTONE_EXPECT_EMPTY=1 npx playwright test imports.spec.ts --output="$ROOMTONE_FIXTURE_DIR/browser")
+python3 scripts/test-recovery.py

@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# Build the previous tag and this checkout, then upgrade through a private loopback registry.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+root=$PWD
+old=${1:-$(git describe --tags --match 'v[0-9]*' --abbrev=0)}
+[[ "$old" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+dir=$(mktemp -d)
+project=roomtone-upgrade-$$
+export COMPOSE_PROJECT_NAME=$project COMPOSE_FILE=compose.yaml:infra/compose.networks.yaml
+for key in ${!ROOMTONE_@}; do unset "$key"; done
+unset COMPOSE_ENV_FILES COMPOSE_DISABLE_ENV_FILE MUSIC_DIR MANAGED_MUSIC_DIR NAVIDROME_DATA_DIR
+mkdir -p "$dir"/{old,live,rollback}
+cleanup() {
+  for location in live rollback; do
+    if [[ -e "$dir/$location/roomtone/.env" ]]; then
+      local name=$project
+      if [[ $location == rollback ]]; then name=$project-restore; fi
+      (cd "$dir/$location/roomtone" && docker compose -p "$name" down --volumes) || true
+    fi
+  done
+  if [[ -n "${registry_id:-}" ]]; then docker rm -fv "$registry_id" >/dev/null; fi
+  if [[ -n "${image:-}" ]]; then docker image rm "$image:$old" "$image:candidate" >/dev/null || true; fi
+  rm -rf -- "$dir"
+}
+trap cleanup EXIT
+git archive "$old" | tar -x -C "$dir/old"
+registry_id=$(docker run -d -p 127.0.0.1::5000 registry:3)
+image=$(docker port "$registry_id" 5000/tcp)/roomtone
+for tag in "$old" candidate; do
+  src=$root
+  if [[ "$tag" == "$old" ]]; then src=$dir/old; fi
+  docker build -f "$src/infra/Dockerfile" --build-arg "ROOMTONE_VERSION=$tag" -t "$image:$tag" "$src"
+  docker push "$image:$tag"
+  python3 "$src/scripts/package-install.py" --image "$image:$tag" --output "$dir/$tag.tar.gz"
+done
+tar xf "$dir/$old.tar.gz" -C "$dir/live"
+tar xf "$dir/$old.tar.gz" -C "$dir/rollback"
+cd "$dir/live/roomtone"
+COMPOSE_FILE=compose.yaml ./scripts/init
+sed -i 's/^ROOMTONE_ADMIN=.*/ROOMTONE_ADMIN=roomtone-admin/;s/^ROOMTONE_HTTP_PORT=.*/ROOMTONE_HTTP_PORT=18780/;s/^ROOMTONE_HTTPS_PORT=.*/ROOMTONE_HTTPS_PORT=18743/' .env
+cat >>.env <<'CONFIG'
+ROOMTONE_EDGE_SUBNET=10.236.71.0/24
+ROOMTONE_APP_SUBNET=10.236.72.0/24
+ROOMTONE_MUSIC_SUBNET=10.236.73.0/24
+CONFIG
+cp .env "$dir/rollback/roomtone/"
+export ROOMTONE_TEST_PASSWORD=$(openssl rand -hex 20)
+export ROOMTONE_TEST_URL=https://localhost:18743 ROOMTONE_TEST_CA=$dir/root.crt
+printf '%s\n' "$ROOMTONE_TEST_PASSWORD" >"$dir/password"
+chmod 600 "$dir/password"
+./scripts/deploy --pull --password-file "$dir/password"
+docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt "$ROOMTONE_TEST_CA"
+python3 "$root/scripts/upgrade-check.py" "$dir" "$old" seed
+./scripts/maintenance backup --dir "$dir/snapshot"
+./scripts/maintenance verify "$dir"/snapshot/*.tar.gz
+tar xf "$dir/candidate.tar.gz" -C "$dir/live"
+if ./scripts/deploy --pull --dry-run; then echo 'Stale package image was accepted' >&2; exit 1; fi
+sed -i "s|^ROOMTONE_IMAGE=.*|ROOMTONE_IMAGE=$image:candidate|" .env
+if NAVIDROME_DATA_DIR=./different ./scripts/deploy --pull --dry-run; then
+  echo 'Changed database path was accepted' >&2
+  exit 1
+fi
+./scripts/deploy --pull --dry-run --backup
+./scripts/deploy --pull --backup
+./scripts/doctor
+python3 "$root/scripts/upgrade-check.py" "$dir" candidate verify
+docker compose down --volumes
+cd "$dir/rollback/roomtone"
+export COMPOSE_PROJECT_NAME=$project-restore
+mkdir music
+./scripts/maintenance restore "$dir"/snapshot/*.tar.gz
+./scripts/deploy --pull
+python3 "$root/scripts/upgrade-check.py" "$dir" "$old" verify
