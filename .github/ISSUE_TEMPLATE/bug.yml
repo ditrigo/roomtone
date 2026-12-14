@@ -1,0 +1,27 @@
+name: Bug report
+description: Report a reproducible problem with Roomtone
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Roomtone version
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Platform
+      description: Server distribution and browser or Android version, as applicable.
+    validations:
+      required: true
+  - type: textarea
+    id: behaviour
+    attributes:
+      label: Steps to reproduce, expected result and actual result
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Relevant diagnostics
+      description: Remove credentials, tokens, private server addresses and account names.

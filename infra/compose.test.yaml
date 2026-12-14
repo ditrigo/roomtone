@@ -1,0 +1,24 @@
+# The Android debug build reaches the fixture through its host loopback alias or adb reverse.
+# The server itself is still verified over real TLS by the API and Web suites.
+services:
+  caddy:
+    command: ["caddy", "run", "--config", "/etc/caddy/Caddyfile.test", "--adapter", "caddyfile"]
+    ports:
+      - "127.0.0.1:${ROOMTONE_TEST_ANDROID_PORT:-18082}:8081"
+    volumes:
+      - ./infra/Caddyfile.test:/etc/caddy/Caddyfile.test:ro
+
+# Isolated fixture ranges also work on development hosts with exhausted automatic pools.
+networks:
+  edge:
+    ipam:
+      config:
+        - subnet: ${ROOMTONE_TEST_EDGE_SUBNET:-10.233.41.0/24}
+  app:
+    ipam:
+      config:
+        - subnet: ${ROOMTONE_TEST_APP_SUBNET:-10.233.42.0/24}
+  music:
+    ipam:
+      config:
+        - subnet: ${ROOMTONE_TEST_MUSIC_SUBNET:-10.233.43.0/24}

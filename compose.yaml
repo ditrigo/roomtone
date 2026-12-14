@@ -1,0 +1,132 @@
+services:
+  caddy:
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    restart: unless-stopped
+    ports:
+      - "${ROOMTONE_BIND:-127.0.0.1}:${ROOMTONE_HTTP_PORT:-80}:80"
+      - "${ROOMTONE_BIND:-127.0.0.1}:${ROOMTONE_HTTPS_PORT:-443}:443"
+      - "${ROOMTONE_BIND:-127.0.0.1}:${ROOMTONE_HTTPS_PORT:-443}:443/udp"
+    environment:
+      ROOMTONE_DOMAIN: ${ROOMTONE_DOMAIN:-localhost}
+    volumes:
+      - ./infra/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks: [edge, app]
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, http://127.0.0.1:9180/healthz]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_interval: 2s
+      start_period: 20s
+    depends_on:
+      roomtone:
+        condition: service_healthy
+
+  roomtone:
+    image: ${ROOMTONE_IMAGE:-roomtone:local}
+    build:
+      context: .
+      dockerfile: infra/Dockerfile
+      args:
+        VITE_SOURCE_URL: ${ROOMTONE_SOURCE_URL:-}
+    restart: unless-stopped
+    user: "${ROOMTONE_UID:-1000}:${ROOMTONE_GID:-1000}"
+    environment:
+      ROOMTONE_NAVIDROME_URL: http://navidrome:4533
+      ROOMTONE_MANAGED_IMPORTS: /imports
+      ROOMTONE_EXTERNAL_MUSIC_DIR: /external-music
+      ROOMTONE_ADMIN: ${ROOMTONE_ADMIN:?set ROOMTONE_ADMIN in .env}
+      ROOMTONE_METADATA_URL: ${ROOMTONE_METADATA_URL:-}
+      ROOMTONE_METADATA_ID: ${ROOMTONE_METADATA_ID:-}
+      ROOMTONE_METADATA_IMAGE_ORIGINS: ${ROOMTONE_METADATA_IMAGE_ORIGINS:-}
+      ROOMTONE_METADATA_DISCOVERY: ${ROOMTONE_METADATA_DISCOVERY:-false}
+      ROOMTONE_SESSION_DAYS: ${ROOMTONE_SESSION_DAYS:-30}
+      ROOMTONE_SECURE_COOKIE: "true"
+      ROOMTONE_TRUST_PROXY: "true"
+      TZ: ${TZ:-UTC}
+    volumes:
+      - "${ROOMTONE_DATA_DIR:-./data/roomtone}:/data"
+      - type: bind
+        source: ${MANAGED_MUSIC_DIR:-./data/imports}
+        target: /imports
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${MUSIC_DIR:?set MUSIC_DIR in .env}
+        target: /external-music
+        read_only: true
+        bind: {create_host_path: false}
+    secrets: [roomtone_key]
+    networks: [edge, app, music]
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    stop_grace_period: 16s
+    healthcheck:
+      test: [CMD, /roomtone, probe, http://127.0.0.1:8080/readyz]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_interval: 2s
+      start_period: 40s
+    depends_on:
+      navidrome:
+        condition: service_started
+
+  navidrome:
+    image: deluan/navidrome:0.65.0@sha256:9e53a54af883627d7c4ca54a7a11c804e4b89844544eb715656fa93badce0ce4
+    restart: unless-stopped
+    user: "${ROOMTONE_UID:-1000}:${ROOMTONE_GID:-1000}"
+    environment:
+      GODEBUG: urlmaxqueryparams=10016
+      ND_MUSICFOLDER: /music
+      ND_DATAFOLDER: /data
+      ND_CONFIGFILE: /etc/roomtone/navidrome.toml
+      ND_LOGLEVEL: warn
+      ND_SCANNER_SCHEDULE: "@every 1h"
+      ND_ENABLESHARING: "false"
+      ND_ENABLEDOWNLOADS: "false"
+      ND_ENABLEGRAVATAR: "false"
+      ND_ENABLEEXTERNALSERVICES: "false"
+      ND_ENABLETRANSCODINGS: "true"
+      ND_TRANSCODINGCACHESIZE: 512MB
+      TZ: ${TZ:-UTC}
+    volumes:
+      - "${NAVIDROME_DATA_DIR:-./data/navidrome}:/data"
+      - "${ROOMTONE_NAVIDROME_CONFIG:-./infra/navidrome.toml}:/etc/roomtone/navidrome.toml:ro"
+      - type: bind
+        source: ${MANAGED_MUSIC_DIR:-./data/imports}
+        target: /imports
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${MUSIC_DIR:?set MUSIC_DIR in .env}
+        target: /music
+        read_only: true
+        bind:
+          create_host_path: false
+    networks: [music]
+    read_only: true
+    tmpfs: ["/tmp:rw,nosuid,noexec,size=128m"]
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+
+networks:
+  edge:
+  app:
+    internal: true
+  music:
+    internal: true
+
+volumes:
+  caddy_data:
+  caddy_config:
+
+secrets:
+  roomtone_key:
+    file: ${ROOMTONE_KEY_FILE:-./.secrets/roomtone-key}

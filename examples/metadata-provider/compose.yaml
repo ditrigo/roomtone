@@ -1,0 +1,15 @@
+services:
+  metadata-provider:
+    image: python:3.13-alpine
+    command: ["python", "-B", "/server.py"]
+    user: "65534:65534"
+    read_only: true
+    cap_drop: [ALL]
+    volumes:
+      - ./examples/metadata-provider/server.py:/server.py:ro
+    networks: [app]
+  roomtone:
+    environment:
+      ROOMTONE_METADATA_URL: http://metadata-provider:8081
+      ROOMTONE_METADATA_ID: example
+      ROOMTONE_METADATA_DISCOVERY: "false"

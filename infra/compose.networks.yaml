@@ -1,0 +1,14 @@
+# Optional Compose override when the Docker Engine has no default address pools left.
+networks:
+  edge:
+    ipam:
+      config:
+        - subnet: ${ROOMTONE_EDGE_SUBNET:?set a free subnet for ROOMTONE_EDGE_SUBNET}
+  app:
+    ipam:
+      config:
+        - subnet: ${ROOMTONE_APP_SUBNET:?set a free subnet for ROOMTONE_APP_SUBNET}
+  music:
+    ipam:
+      config:
+        - subnet: ${ROOMTONE_MUSIC_SUBNET:?set a free subnet for ROOMTONE_MUSIC_SUBNET}

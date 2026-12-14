@@ -1,0 +1,2815 @@
+openapi: 3.1.0
+info:
+  title: Roomtone API
+  version: 1.0.0
+  description: Same-origin Web and native Android API for a personal Navidrome library. Numeric timestamps are Unix
+    milliseconds.
+security:
+- browserSession: []
+- nativeSession: []
+paths:
+  /healthz:
+    get:
+      operationId: liveness
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Status'
+      security: []
+  /readyz:
+    get:
+      operationId: readiness
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Status'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      security: []
+  /api/v1/server:
+    get:
+      operationId: serverInfo
+      security: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServerInfo'
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /api/v1/imports:
+    get:
+      operationId: recentImports
+      description: Administrator's recent server uploads, newest first.
+      parameters:
+      - {name: offset, in: query, schema: {type: integer, minimum: 0}}
+      - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100}}
+      responses:
+        '200':
+          description: Recent imports
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ImportPage'}
+        default: {$ref: '#/components/responses/ImportProblem'}
+    post:
+      operationId: uploadMusic
+      description: Administrators may upload a single original of up to 1 GiB per request. Identical bytes reuse the existing import.
+      parameters:
+      - in: query
+        name: albumId
+        deprecated: true
+        description: Album to assign when indexing completes, also applies to an existing duplicate
+        schema: {type: string}
+      - {name: playlistId, in: query, description: Editable playlist to receive the indexed track, schema: {type: string}}
+      - {$ref: '#/components/parameters/ImportClient'}
+      - {$ref: '#/components/parameters/ExpectedAccount'}
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: {type: string, format: binary}
+      responses:
+        '201': {$ref: '#/components/responses/ImportStatus'}
+        '200': {$ref: '#/components/responses/ImportStatus'}
+        default: {$ref: '#/components/responses/ImportProblem'}
+  /api/v1/imports/{id}:
+    parameters:
+    - {$ref: '#/components/parameters/ImportID'}
+    get:
+      operationId: getImport
+      parameters:
+      - {name: playlistId, in: query, schema: {type: string}}
+      description: Administrator view of one import and its indexed track.
+      responses:
+        '200': {$ref: '#/components/responses/ImportStatus'}
+        default: {$ref: '#/components/responses/ImportProblem'}
+  /api/v1/imports/{id}/retry:
+    parameters:
+    - {$ref: '#/components/parameters/ImportID'}
+    post:
+      operationId: retryImport
+      description: Retry indexing a saved original after a scanner error.
+      parameters:
+      - {$ref: '#/components/parameters/ImportClient'}
+      responses:
+        '200': {$ref: '#/components/responses/ImportStatus'}
+        default: {$ref: '#/components/responses/ImportProblem'}
+  /api/v1/pairing/start:
+    post:
+      operationId: startPairing
+      security: [{browserSession: []}]
+      parameters:
+      - {name: X-Roomtone-Client, in: header, required: true, schema: {type: string, enum: [web]}}
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PairInvitation'}
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Problem'}
+  /api/v1/pairing/claim:
+    post:
+      operationId: claimPairing
+      security: []
+      parameters:
+      - {name: X-Roomtone-Client, in: header, required: true, schema: {type: string, enum: [android]}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/PairClaim'}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PairChallenge'}
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Problem'}
+  /api/v1/pairing/confirm:
+    post:
+      operationId: confirmPairing
+      security: [{browserSession: []}]
+      parameters:
+      - {name: X-Roomtone-Client, in: header, required: true, schema: {type: string, enum: [web]}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/PairConfirmation'}
+      responses:
+        '204':
+          description: Success
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Problem'}
+  /api/v1/pairing/cancel:
+    post:
+      operationId: cancelPairing
+      security: [{browserSession: []}]
+      parameters:
+      - {name: X-Roomtone-Client, in: header, required: true, schema: {type: string, enum: [web]}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/PairReference'}
+      responses:
+        '204':
+          description: Success
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Problem'}
+  /api/v1/pairing/redeem:
+    post:
+      operationId: redeemPairing
+      security: []
+      parameters:
+      - {name: X-Roomtone-Client, in: header, required: true, schema: {type: string, enum: [android]}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/PairProof'}
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NativeSessionResponse'}
+        '409':
+          description: The browser has yet to confirm the phone code.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Problem'}
+  /api/v1/session:
+    get:
+      operationId: currentSession
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionResponse'
+        '401':
+          description: The session is missing, expired, signed out, revoked, or belongs to a disabled account. Recognized endings use session_expired, signed_out, session_revoked, or account_disabled as the problem code.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    post:
+      operationId: signInWeb
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionResponse'
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      security: []
+      parameters:
+      - name: X-Roomtone-Client
+        in: header
+        required: true
+        schema:
+          type: string
+          enum:
+          - web
+          - android
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Login'
+    delete:
+      operationId: signOut
+      responses:
+        '204':
+          description: Success
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      parameters:
+      - name: X-Roomtone-Client
+        in: header
+        required: true
+        schema:
+          type: string
+          enum:
+          - web
+          - android
+  /api/v1/session/native:
+    post:
+      operationId: signInAndroid
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NativeSessionResponse'
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      security: []
+      parameters:
+      - name: X-Roomtone-Client
+        in: header
+        required: true
+        schema:
+          type: string
+          enum:
+          - web
+          - android
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Login'
+  /api/v1/sessions:
+    get:
+      operationId: sessions
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Session'
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /api/v1/sessions/{id}:
+    delete:
+      operationId: revokeSession
+      responses:
+        '204':
+          description: Success
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9][A-Za-z0-9_.:+-]{0,159}$
+      - name: X-Roomtone-Client
+        in: header
+        required: true
+        schema:
+          type: string
+          enum:
+          - web
+          - android
+  /api/v1/home:
+    get:
+      operationId: home
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Home'
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /api/v1/albums:
+    post:
+      operationId: createAlbum
+      summary: Create a Roomtone album (administrator)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title]
+              properties:
+                title: {type: string, minLength: 1, maxLength: 240}
+      responses:
+        '201':
+          description: Created album
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Album'}
+    get:
+      operationId: albums
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AlbumPage'
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      parameters:
+      - name: sort
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - title
+          - artist
+          - newest
+          - recent
+          - frequent
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
+          maximum: 1000000
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+  /api/v1/albums/{id}/tracks:
+    post:
+      operationId: assignAlbum
+      summary: Assign existing tracks to an album in one transaction (administrator)
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [trackIds]
+              properties:
+                trackIds:
+                  type: array
+                  minItems: 1
+                  maxItems: 10000
+                  items: {type: string}
+      responses:
+        '204': {description: Tracks assigned}
+  /api/v1/albums/{id}:
+    get:
+      operationId: album
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AlbumDetail'
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9][A-Za-z0-9_.:+-]{0,159}$
+  /api/v1/artists:
+    get:
+      operationId: artists
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtistPage'
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      parameters:
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
+          maximum: 1000000
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+  /api/v1/artists/{id}:
+    get:
+      operationId: artist
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtistDetail'
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9][A-Za-z0-9_.:+-]{0,159}$
+  /api/v1/tracks:
+    parameters:
+    - name: offset
+      in: query
+      schema:
+        type: integer
+        minimum: 0
+        maximum: 1000000
+    - name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+    get:
+      operationId: catalogTracks
+      parameters:
+      - name: sort
+        in: query
+        schema:
+          type: string
+          enum: [title, artist, album, year]
+      - name: genre
+        in: query
+        schema:
+          type: string
+          maxLength: 100
+      - name: year
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 9999
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CatalogPage'
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /api/v1/mixes/{kind}:
+    get:
+      operationId: personalMix
+      summary: Personalized continuous radio batch or stable daily selection in UTC
+      parameters:
+      - {name: kind, in: path, required: true, schema: {type: string, enum: [flow, daily]}}
+      - {name: exclude, in: query, description: Ordered recent IDs for radio. The final ID anchors the next batch. Send the current track alone to start from it., schema: {type: string}}
+      responses:
+        '200':
+          description: Ordered visible tracks
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/Track'}}
+  /api/v1/tracks/selection:
+    get:
+      operationId: playSelection
+      summary: All visible tracks, optionally restricted to a credited artist
+      parameters:
+        - in: query
+          name: artistId
+          schema: { type: string }
+      responses:
+        '200':
+          description: Tracks ordered by title
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Track' }
+  /api/v1/tracks/recent:
+    parameters:
+    - name: offset
+      in: query
+      schema:
+        type: integer
+        minimum: 0
+        maximum: 1000000
+    - name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+    get:
+      operationId: recentlyImportedTracks
+      description: Tracks uploaded to Roomtone which this account can access, newest first.
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrackPage'
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /api/v1/tracks/duplicates:
+    parameters:
+    - name: offset
+      in: query
+      schema:
+        type: integer
+        minimum: 0
+        maximum: 1000000
+    - name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+    get:
+      operationId: duplicates
+      description: Groups probable duplicate recordings by normalized title, artist and duration.
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DuplicatePage'
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /api/v1/tracks/{id}/metadata:
+    parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: ^[A-Za-z0-9][A-Za-z0-9_.:+-]{0,159}$
+    - name: X-Roomtone-Client
+      in: header
+      required: true
+      schema:
+        type: string
+        enum: [web, android]
+    put:
+      operationId: saveTrackMetadata
+      description: Requires Roomtone administrator access. Stores an override without modifying the original.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TrackMetadata'
+      responses:
+        '204':
+          description: Success
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    delete:
+      operationId: removeTrackMetadata
+      description: Requires Roomtone administrator access. Clears the override.
+      responses:
+        '204':
+          description: Success
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /api/v1/tracks/{id}/artwork:
+    parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: ^[A-Za-z0-9][A-Za-z0-9_.:+-]{0,159}$
+    - name: X-Roomtone-Client
+      in: header
+      required: true
+      schema:
+        type: string
+        enum: [web, android]
+    put:
+      operationId: saveTrackArtwork
+      description: Requires Roomtone administrator access. Stores an override without modifying the original.
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+          image/png:
+            schema:
+              type: string
+              format: binary
+          image/jpeg:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '204':
+          description: Success
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    delete:
+      operationId: removeTrackArtwork
+      description: Requires Roomtone administrator access. Clears the override.
+      responses:
+        '204':
+          description: Success
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /api/v1/tracks/{id}/similar:
+    get:
+      operationId: similarTracks
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema: {type: string}
+      responses:
+        '200':
+          description: Up to 25 similar tracks in suggested playback order
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Track'}
+  /api/v1/tracks/{id}:
+    get:
+      operationId: track
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Track'
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9][A-Za-z0-9_.:+-]{0,159}$
+    delete:
+      operationId: deleteCatalogTrack
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string}
+      responses:
+        '204':
+          description: Track removed from Roomtone
+        default:
+          $ref: '#/components/responses/ProblemResponse'
+  /api/v1/artists/{id}/discover:
+    get:
+      operationId: artistDiscovery
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        '200':
+          description: External recommendations with matches from the listener's library
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ArtistDiscovery'}
+        default:
+          $ref: '#/components/responses/ProblemResponse'
+  /api/v1/admin/metadata-jobs:
+    get:
+      operationId: latestMetadataJob
+      responses:
+        '200':
+          description: Latest metadata job, or null before a job has been run
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [job]
+                properties:
+                  job:
+                    anyOf:
+                      - $ref: '#/components/schemas/MetadataJob'
+                      - type: 'null'
+        default:
+          $ref: '#/components/responses/ProblemResponse'
+    post:
+      operationId: startMetadataJob
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/MetadataJobInput'}
+      responses:
+        '202':
+          description: Metadata job started in the background
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MetadataJob'}
+        default:
+          $ref: '#/components/responses/ProblemResponse'
+  /api/v1/admin/metadata-jobs/{id}:
+    delete:
+      operationId: stopMetadataJob
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        '204':
+          description: Stop requested, saved changes are retained
+        default:
+          $ref: '#/components/responses/ProblemResponse'
+  /api/v1/admin/metadata/{kind}:
+    parameters:
+      - name: kind
+        in: path
+        required: true
+        schema: {$ref: '#/components/schemas/MetadataKind'}
+    get:
+      operationId: findCatalogMetadata
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema: {type: string, minLength: 1, maxLength: 200}
+        - name: artist
+          in: query
+          description: Optional performer for a more specific track or album search.
+          schema: {type: string, maxLength: 200}
+      responses:
+        '200':
+          description: External metadata search results
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/SourceMetadata'}
+        default:
+          $ref: '#/components/responses/ProblemResponse'
+  /api/v1/admin/metadata/{kind}/preview/{sourceId}:
+    get:
+      operationId: previewCatalogMetadata
+      parameters:
+        - name: kind
+          in: path
+          required: true
+          schema: {$ref: '#/components/schemas/MetadataKind'}
+        - name: sourceId
+          in: path
+          required: true
+          schema: {$ref: '#/components/schemas/MetadataSourceId'}
+      responses:
+        '200':
+          description: Provider record with full metadata
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SourceMetadata'}
+        default:
+          $ref: '#/components/responses/ProblemResponse'
+  /api/v1/admin/metadata/{kind}/{id}:
+    parameters:
+      - name: kind
+        in: path
+        required: true
+        schema: {$ref: '#/components/schemas/MetadataKind'}
+      - name: id
+        in: path
+        required: true
+        schema: {type: string}
+    put:
+      operationId: saveCatalogMetadata
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id]
+              properties:
+                id: {$ref: '#/components/schemas/MetadataSourceId'}
+      responses:
+        '204':
+          description: Metadata stored in Roomtone
+        default:
+          $ref: '#/components/responses/ProblemResponse'
+    delete:
+      operationId: clearCatalogMetadata
+      responses:
+        '204':
+          description: External metadata removed
+        default:
+          $ref: '#/components/responses/ProblemResponse'
+  /api/v1/search:
+    get:
+      operationId: search
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Search'
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      parameters:
+      - name: q
+        in: query
+        required: true
+        schema:
+          type: string
+          maxLength: 120
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
+          maximum: 1000000
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+  /api/v1/favorites:
+    get:
+      operationId: favorites
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Collection'
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /api/v1/favorites/{kind}/{id}:
+    put:
+      operationId: favorite
+      responses:
+        '204':
+          description: Success
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      parameters:
+      - name: kind
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/FavoriteKind'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9][A-Za-z0-9_.:+-]{0,159}$
+      - name: X-Roomtone-Client
+        in: header
+        required: true
+        schema:
+          type: string
+          enum:
+          - web
+          - android
+    delete:
+      operationId: unfavorite
+      responses:
+        '204':
+          description: Success
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      parameters:
+      - name: kind
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/FavoriteKind'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9][A-Za-z0-9_.:+-]{0,159}$
+      - name: X-Roomtone-Client
+        in: header
+        required: true
+        schema:
+          type: string
+          enum:
+          - web
+          - android
+  /api/v1/playlists:
+    get:
+      operationId: playlists
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Playlist'
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    post:
+      operationId: createPlaylist
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaylistDetail'
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      parameters:
+      - name: X-Roomtone-Client
+        in: header
+        required: true
+        schema:
+          type: string
+          enum:
+          - web
+          - android
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlaylistNew'
+  /api/v1/playlists/{id}:
+    get:
+      operationId: playlist
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaylistDetail'
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9][A-Za-z0-9_.:+-]{0,159}$
+    patch:
+      operationId: renamePlaylist
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaylistDetail'
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9][A-Za-z0-9_.:+-]{0,159}$
+      - name: X-Roomtone-Client
+        in: header
+        required: true
+        schema:
+          type: string
+          enum:
+          - web
+          - android
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlaylistRename'
+    delete:
+      operationId: deletePlaylist
+      responses:
+        '204':
+          description: Success
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9][A-Za-z0-9_.:+-]{0,159}$
+      - name: X-Roomtone-Client
+        in: header
+        required: true
+        schema:
+          type: string
+          enum:
+          - web
+          - android
+  /api/v1/playlists/{id}/tracks:
+    post:
+      operationId: appendToPlaylist
+      responses:
+        '204':
+          description: Success
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9][A-Za-z0-9_.:+-]{0,159}$
+      - name: X-Roomtone-Client
+        in: header
+        required: true
+        schema:
+          type: string
+          enum:
+          - web
+          - android
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlaylistAppend'
+    put:
+      operationId: replacePlaylistTracks
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaylistDetail'
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9][A-Za-z0-9_.:+-]{0,159}$
+      - name: X-Roomtone-Client
+        in: header
+        required: true
+        schema:
+          type: string
+          enum:
+          - web
+          - android
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlaylistOrder'
+  /api/v1/media/{id}:
+    get:
+      operationId: stream
+      responses:
+        '200':
+          description: Audio bytes
+          content:
+            audio/*:
+              schema:
+                type: string
+                format: binary
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+          headers:
+            Accept-Ranges:
+              schema:
+                type: string
+                enum:
+                - bytes
+                - none
+            Content-Range:
+              schema:
+                type: string
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '206':
+          description: Audio bytes
+          content:
+            audio/*:
+              schema:
+                type: string
+                format: binary
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+          headers:
+            Accept-Ranges:
+              schema:
+                type: string
+                enum:
+                - bytes
+                - none
+            Content-Range:
+              schema:
+                type: string
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9][A-Za-z0-9_.:+-]{0,159}$
+      - name: format
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - raw
+          - mp3
+      - name: bitrate
+        in: query
+        required: false
+        description: Optional bitrate cap in kbps for MP3. Defaults to 192.
+        schema:
+          type: integer
+          enum: [96, 192]
+      - name: Range
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: If-Range
+        in: header
+        required: false
+        schema:
+          type: string
+  /api/v1/artwork/{id}:
+    get:
+      operationId: artwork
+      responses:
+        '200':
+          description: Artwork bytes
+          headers:
+            ETag:
+              schema:
+                type: string
+          content:
+            image/*:
+              schema:
+                type: string
+                format: binary
+        '304':
+          description: The requested artwork representation has not changed.
+          headers:
+            ETag:
+              schema:
+                type: string
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9][A-Za-z0-9_.:+-]{0,159}$
+      - name: size
+        in: query
+        required: false
+        description: Maximum side in pixels. Defaults to 320. Smaller custom artwork is served at its original size.
+        schema:
+          type: string
+          enum:
+          - '96'
+          - '320'
+          - '640'
+          - '960'
+      - name: If-None-Match
+        in: header
+        required: false
+        schema:
+          type: string
+  /api/v1/playback:
+    parameters:
+    - {$ref: '#/components/parameters/ExpectedAccount'}
+    get:
+      operationId: playback
+      parameters:
+      - name: revision
+        in: query
+        description: Return a body only if the stored revision differs.
+        schema:
+          type: integer
+          minimum: 0
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Playback'
+        '204':
+          description: The stored revision matches
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    put:
+      operationId: savePlayback
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Playback'
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Stale revision
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaybackConflict'
+      parameters:
+      - name: X-Roomtone-Client
+        in: header
+        required: true
+        schema:
+          type: string
+          enum:
+          - web
+          - android
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlaybackWrite'
+    patch:
+      operationId: savePlaybackProgress
+      summary: Update position and modes in the current queue without replacing its tracks
+      parameters:
+      - name: X-Roomtone-Client
+        in: header
+        required: true
+        schema:
+          type: string
+          enum:
+          - web
+          - android
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlaybackCursor'
+      responses:
+        '200':
+          description: Playback progress saved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaybackProgress'
+        '409':
+          description: Stale revision
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaybackConflict'
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /api/v1/history:
+    get:
+      operationId: history
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HistoryPage'
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      parameters:
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
+          maximum: 1000000
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+  /api/v1/history/{id}:
+    parameters:
+    - {$ref: '#/components/parameters/ExpectedAccount'}
+    put:
+      operationId: recordListen
+      responses:
+        '204':
+          description: Success
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9][A-Za-z0-9_.:+-]{0,159}$
+      - name: X-Roomtone-Client
+        in: header
+        required: true
+        schema:
+          type: string
+          enum:
+          - web
+          - android
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ListenEvent'
+  /api/v1/stats:
+    get:
+      operationId: stats
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Stats'
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      parameters:
+      - name: days
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 365
+  /api/v1/settings:
+    get:
+      operationId: settings
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Settings'
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    patch:
+      operationId: updateSettings
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Settings'
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      parameters:
+      - name: X-Roomtone-Client
+        in: header
+        required: true
+        schema:
+          type: string
+          enum:
+          - web
+          - android
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SettingsChange'
+  /api/v1/admin/status:
+    get:
+      operationId: musicServiceStatus
+      description: Requires Roomtone administrator access.
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MusicServiceStatus'
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /api/v1/admin/users:
+    get:
+      operationId: users
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/User'
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    post:
+      operationId: addUser
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      parameters:
+      - name: X-Roomtone-Client
+        in: header
+        required: true
+        schema:
+          type: string
+          enum:
+          - web
+          - android
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewUser'
+  /api/v1/admin/users/{name}:
+    patch:
+      operationId: updateUser
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      parameters:
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9][A-Za-z0-9_.@-]{0,63}$
+      - name: X-Roomtone-Client
+        in: header
+        required: true
+        schema:
+          type: string
+          enum:
+          - web
+          - android
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserChange'
+components:
+  parameters:
+    ExpectedAccount:
+      in: header
+      name: X-Roomtone-Account
+      description: Optional URL-encoded username expected by the client. A changed active account returns HTTP 409.
+      schema: {type: string}
+    ImportID:
+      in: path
+      name: id
+      required: true
+      schema: {type: string, pattern: '^[a-f0-9]{64}$'}
+    ImportClient:
+      in: header
+      name: X-Roomtone-Client
+      required: true
+      schema: {type: string, enum: [web, android]}
+  responses:
+    ProblemResponse:
+      description: Request failed
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    ImportStatus:
+      description: Import result
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ImportResult'}
+    ImportProblem:
+      description: Access, upload, storage or scanner error
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Problem'}
+  securitySchemes:
+    browserSession:
+      type: apiKey
+      name: __Host-roomtone_session
+      in: cookie
+    nativeSession:
+      type: http
+      scheme: bearer
+  schemas:
+    PairInvitation:
+      type: object
+      required: [id, expiresAt]
+      properties:
+        id: {type: string, pattern: '^[A-Za-z0-9_-]{43}$'}
+        expiresAt: {type: integer, format: int64}
+    PairClaim:
+      type: object
+      required: [id, proof, device]
+      properties:
+        id: {type: string, pattern: '^[A-Za-z0-9_-]{43}$'}
+        proof: {type: string, pattern: '^[A-Za-z0-9_-]{43}$'}
+        device: {type: string, minLength: 1, maxLength: 64}
+    PairProof:
+      type: object
+      required: [id, proof]
+      properties:
+        id: {type: string, pattern: '^[A-Za-z0-9_-]{43}$'}
+        proof: {type: string, pattern: '^[A-Za-z0-9_-]{43}$'}
+    PairChallenge:
+      type: object
+      required: [username, code, expiresAt]
+      properties:
+        username: {type: string}
+        code: {type: string, pattern: '^[0-9]{6}$'}
+        expiresAt: {type: integer, format: int64}
+    PairReference:
+      type: object
+      required: [id]
+      properties:
+        id: {type: string, pattern: '^[A-Za-z0-9_-]{43}$'}
+    PairConfirmation:
+      type: object
+      required: [id, code]
+      properties:
+        id: {type: string, pattern: '^[A-Za-z0-9_-]{43}$'}
+        code: {type: string, pattern: '^[0-9]{6}$'}
+    ImportResult:
+      type: object
+      required: [id, fileName, createdAt, status]
+      properties:
+        id: {type: string}
+        fileName: {type: string}
+        createdAt: {type: string, format: date-time}
+        status: {type: string, enum: [indexing, ready, index_error]}
+        trackId: {type: string}
+        errorCode: {type: string}
+        duplicate: {type: boolean}
+        playlistStatus: {type: string, enum: [pending, added, failed]}
+    ImportPage:
+      type: object
+      required: [items, hasMore]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/ImportResult'}}
+        hasMore: {type: boolean}
+    Problem:
+      type: object
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+      required:
+      - code
+      - message
+    Status:
+      type: object
+      properties:
+        status:
+          type: string
+          enum:
+          - ok
+      required:
+      - status
+    Role:
+      type: string
+      enum:
+      - admin
+      - listener
+    FavoriteKind:
+      type: string
+      enum:
+      - tracks
+      - albums
+      - artists
+    Quality:
+      type: string
+      enum:
+      - original
+      - compatible
+    AudioQuality:
+      type: string
+      enum: [original, compatible, economy]
+      description: Original audio, MP3 up to 192 kbps, or MP3 up to 96 kbps.
+    Repeat:
+      type: string
+      enum:
+      - 'off'
+      - all
+      - one
+    Login:
+      type: object
+      properties:
+        username:
+          type: string
+          pattern: ^[A-Za-z0-9][A-Za-z0-9_.@-]{0,63}$
+        password:
+          type: string
+          maxLength: 1024
+          minLength: 1
+          format: password
+        device:
+          type: string
+          maxLength: 64
+      required:
+      - username
+      - password
+      - device
+    User:
+      type: object
+      properties:
+        name:
+          type: string
+          pattern: ^[A-Za-z0-9][A-Za-z0-9_.@-]{0,63}$
+        role:
+          $ref: '#/components/schemas/Role'
+        enabled:
+          type: boolean
+      required:
+      - name
+      - role
+      - enabled
+    NewUser:
+      type: object
+      properties:
+        name:
+          type: string
+          pattern: ^[A-Za-z0-9][A-Za-z0-9_.@-]{0,63}$
+        role:
+          $ref: '#/components/schemas/Role'
+        password:
+          type: string
+          format: password
+          minLength: 1
+          maxLength: 1024
+          description: Music account credentials. New account passwords need at least 12 characters.
+        createAccount:
+          type: boolean
+          description: Create a new music account before granting access. Requires music service administrator rights.
+      required:
+      - name
+      - role
+      - password
+    UserChange:
+      type: object
+      properties:
+        role:
+          $ref: '#/components/schemas/Role'
+        enabled:
+          type: boolean
+    Session:
+      type: object
+      properties:
+        id:
+          type: string
+          pattern: ^[A-Za-z0-9][A-Za-z0-9_.:+-]{0,159}$
+        device:
+          type: string
+        createdAt:
+          type: integer
+          minimum: 0
+        lastSeen:
+          type: integer
+          minimum: 0
+        expiresAt:
+          type: integer
+          minimum: 0
+        current:
+          type: boolean
+      required:
+      - id
+      - device
+      - createdAt
+      - lastSeen
+      - expiresAt
+      - current
+    SessionResponse:
+      type: object
+      properties:
+        user:
+          $ref: '#/components/schemas/User'
+        session:
+          $ref: '#/components/schemas/Session'
+      required:
+      - user
+      - session
+    NativeSessionResponse:
+      allOf:
+      - $ref: '#/components/schemas/SessionResponse'
+      - type: object
+        properties:
+          token:
+            type: string
+        required:
+        - token
+    ServerInfo:
+      type: object
+      properties:
+        service:
+          type: string
+          const: roomtone
+        setup:
+          type: string
+          enum: [needs_owner, ready, unavailable, unknown]
+        metadataProvider: {type: string, description: Configured external metadata provider identifier}
+        metadataDiscovery: {type: boolean, description: Artist discovery is enabled for the configured provider}
+      required: [service, setup]
+    MusicServiceStatus:
+      type: object
+      properties:
+        state:
+          type: string
+          enum: [credentials_invalid, unavailable, scanning, scan_error, waiting, empty, ready]
+        externalDirectory:
+          type: string
+          enum: [unconfigured, unavailable, empty, readable]
+        reason:
+          type: string
+        scan:
+          type: object
+          properties:
+            scanning:
+              type: boolean
+            count:
+              type: integer
+            folderCount:
+              type: integer
+            lastScan:
+              type: string
+              format: date-time
+            error:
+              type: string
+            scanType:
+              type: string
+          required: [scanning, count, folderCount, lastScan]
+        lastImport:
+          $ref: '#/components/schemas/ImportResult'
+        build:
+          type: object
+          required: [version, revision]
+          properties:
+            version: {type: string}
+            revision: {type: string}
+        storage:
+          type: array
+          items:
+            type: object
+            required: [area]
+            properties:
+              area: {type: string, enum: [database, imports]}
+              freeBytes: {type: integer, minimum: 0}
+        imports:
+          type: object
+          required: [count]
+          properties:
+            count: {type: integer, minimum: 0}
+            oldestAt: {type: integer, description: Time the oldest pending import began indexing, in Unix milliseconds}
+        analysis:
+          type: object
+          required: [pending, completed, failed]
+          properties:
+            pending: {type: integer, minimum: 0}
+            completed: {type: integer, minimum: 0}
+            failed: {type: integer, minimum: 0}
+            recentFailures:
+              type: array
+              maxItems: 20
+              items:
+                type: object
+                required: [trackId, file, code]
+                properties:
+                  trackId: {type: string}
+                  file: {type: string}
+                  code: {type: string, enum: [source_unavailable, source_changed, decode_failed]}
+      required: [state, externalDirectory]
+    TrackPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Track'
+        hasMore:
+          type: boolean
+      required: [items, hasMore]
+    CatalogPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Track'
+        hasMore:
+          type: boolean
+        filters:
+          type: object
+          properties:
+            genres:
+              type: array
+              items:
+                type: string
+            years:
+              type: array
+              items:
+                type: integer
+          required: [genres, years]
+      required: [items, hasMore, filters]
+    DuplicatePage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              tracks:
+                type: array
+                minItems: 2
+                items:
+                  $ref: '#/components/schemas/Track'
+            required: [tracks]
+        hasMore:
+          type: boolean
+      required: [items, hasMore]
+    TrackMetadata:
+      type: object
+      minProperties: 1
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 240
+        artist:
+          type: string
+          minLength: 1
+          maxLength: 240
+        album:
+          type: string
+          minLength: 1
+          maxLength: 240
+        genre:
+          type: string
+          maxLength: 240
+        year:
+          type: integer
+          minimum: 0
+          maximum: 9999
+    MetadataScope:
+      type: string
+      enum: [all, artists, albums, tracks, albumTracks]
+    MetadataJobInput:
+      type: object
+      required: [scope]
+      properties:
+        scope: {$ref: '#/components/schemas/MetadataScope'}
+        albumId:
+          type: string
+          description: Local album ID, required for albumTracks
+    MetadataJob:
+      allOf:
+        - $ref: '#/components/schemas/MetadataJobInput'
+        - type: object
+          required: [id, state, total, processed, updated, existing, unmatched, ambiguous, errors]
+          properties:
+            id: {type: string}
+            state: {type: string, enum: [running, waiting, stopping, completed, cancelled, failed]}
+            total: {type: integer, minimum: 0}
+            processed: {type: integer, minimum: 0}
+            updated: {type: integer, minimum: 0}
+            existing: {type: integer, minimum: 0}
+            unmatched: {type: integer, minimum: 0}
+            ambiguous: {type: integer, minimum: 0}
+            errors: {type: integer, minimum: 0}
+            error: {type: string}
+            issues:
+              type: array
+              maxItems: 40
+              items:
+                type: object
+                required: [kind, id, title, reason]
+                properties:
+                  kind: {$ref: '#/components/schemas/MetadataKind'}
+                  id: {type: string}
+                  title: {type: string}
+                  reason: {type: string, enum: [unmatched, ambiguous, error]}
+    ArtistDiscovery:
+      type: object
+      required: [topTracks, relatedArtists]
+      properties:
+        incomplete: {type: boolean}
+        topTracks:
+          type: array
+          items:
+            type: object
+            required: [source]
+            properties:
+              source: {$ref: '#/components/schemas/SourceMetadata'}
+              track: {$ref: '#/components/schemas/Track'}
+        relatedArtists:
+          type: array
+          items:
+            type: object
+            required: [source]
+            properties:
+              source: {$ref: '#/components/schemas/SourceMetadata'}
+              artist: {$ref: '#/components/schemas/Artist'}
+    MetadataKind:
+      type: string
+      enum: [track, album, artist]
+    MetadataSourceId:
+      type: string
+      pattern: '^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$'
+    SourceMetadata:
+      type: object
+      required: [id, resource, title]
+      properties:
+        id: {type: string}
+        resource:
+          type: string
+          enum: [track, album, artist, recording, release]
+        provider:
+          type: string
+          description: Identifier of the configured provider. Legacy records can omit this field.
+        title: {type: string}
+        artist: {type: string}
+        contributors:
+          type: array
+          description: Artist credits with IDs from the same provider.
+          items: {$ref: '#/components/schemas/ArtistCredit'}
+        album: {type: string}
+        date: {type: string}
+        country: {type: string}
+        type: {type: string}
+        comment: {type: string}
+        imageUrl: {type: string, format: uri}
+        sourceUrl: {type: string, format: uri, description: HTTPS link to the original record}
+        genre: {type: string}
+        label: {type: string}
+        fanCount: {type: integer, minimum: 0}
+        albumCount: {type: integer, minimum: 0}
+        isrc: {type: string}
+        durationMs: {type: integer, minimum: 0}
+        trackNumber: {type: integer, minimum: 1}
+        discNumber: {type: integer, minimum: 1}
+    ArtistCredit:
+      type: object
+      properties:
+        id: {type: string}
+        name: {type: string}
+      required: [id, name]
+    Track:
+      type: object
+      properties:
+        sourceMetadata: {$ref: '#/components/schemas/SourceMetadata'}
+        artworkUrl: {type: string, format: uri, description: Applied artwork from the metadata provider}
+        displayArtists:
+          type: array
+          description: Applied artist credits. An empty ID indicates a credit without a linked local artist.
+          items: {$ref: '#/components/schemas/ArtistCredit'}
+        gainDb:
+          type: number
+          description: Measured track gain in dB for playback at −14 LUFS with true-peak headroom
+        albumGainDb:
+          type: number
+          description: Common programme gain for tracks requested in album playback context
+        id:
+          type: string
+          pattern: ^[A-Za-z0-9][A-Za-z0-9_.:+-]{0,159}$
+        title:
+          type: string
+        artist:
+          type: string
+        artistId:
+          type: string
+        artists:
+          type: array
+          items:
+            $ref: '#/components/schemas/ArtistCredit'
+        album:
+          type: string
+        albumId:
+          type: string
+        artworkId:
+          type: string
+        durationMs:
+          type: integer
+          minimum: 0
+        number:
+          type: integer
+          minimum: 0
+        disc:
+          type: integer
+          minimum: 0
+        format:
+          type: string
+        mime:
+          type: string
+        bitRate:
+          type: integer
+          minimum: 0
+        favorite:
+          type: boolean
+        genre:
+          type: string
+        year:
+          type: integer
+        genres:
+          type: array
+          items:
+            type: string
+      required:
+      - id
+      - title
+      - artist
+      - artistId
+      - album
+      - albumId
+      - artworkId
+      - durationMs
+      - number
+      - disc
+      - format
+      - mime
+      - bitRate
+      - favorite
+    Album:
+      type: object
+      properties:
+        sourceMetadata: {$ref: '#/components/schemas/SourceMetadata'}
+        artworkUrl: {type: string, format: uri, description: Applied artwork from the metadata provider}
+        displayArtists:
+          type: array
+          description: Applied artist credits. An empty ID indicates a credit without a linked local artist.
+          items: {$ref: '#/components/schemas/ArtistCredit'}
+        id:
+          type: string
+          pattern: ^[A-Za-z0-9][A-Za-z0-9_.:+-]{0,159}$
+        title:
+          type: string
+        artist:
+          type: string
+        artistId:
+          type: string
+        artists:
+          type: array
+          items:
+            $ref: '#/components/schemas/ArtistCredit'
+        artworkId:
+          type: string
+        year:
+          type: integer
+          minimum: 0
+        trackCount:
+          type: integer
+          minimum: 0
+        durationMs:
+          type: integer
+          minimum: 0
+        genre:
+          type: string
+        favorite:
+          type: boolean
+      required:
+      - id
+      - title
+      - artist
+      - artistId
+      - artworkId
+      - year
+      - trackCount
+      - durationMs
+      - genre
+      - favorite
+    AlbumDetail:
+      allOf:
+      - $ref: '#/components/schemas/Album'
+      - type: object
+        properties:
+          tracks:
+            type: array
+            items:
+              $ref: '#/components/schemas/Track'
+        required:
+        - tracks
+    AlbumPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Album'
+        hasMore:
+          type: boolean
+      required:
+      - items
+      - hasMore
+    Artist:
+      type: object
+      properties:
+        sourceMetadata: {$ref: '#/components/schemas/SourceMetadata'}
+        artworkUrl: {type: string, format: uri, description: Applied artwork from the metadata provider}
+        trackCount: {type: integer, minimum: 0}
+        id:
+          type: string
+          pattern: ^[A-Za-z0-9][A-Za-z0-9_.:+-]{0,159}$
+        name:
+          type: string
+        artworkId:
+          type: string
+        albumCount:
+          type: integer
+          minimum: 0
+        favorite:
+          type: boolean
+      required:
+      - id
+      - name
+      - artworkId
+      - albumCount
+      - favorite
+    ArtistDetail:
+      allOf:
+      - $ref: '#/components/schemas/Artist'
+      - type: object
+        properties:
+          albums:
+            type: array
+            items:
+              $ref: '#/components/schemas/Album'
+        required:
+        - albums
+    ArtistPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Artist'
+        hasMore:
+          type: boolean
+      required:
+      - items
+      - hasMore
+    Collection:
+      type: object
+      properties:
+        tracks:
+          type: array
+          items:
+            $ref: '#/components/schemas/Track'
+        albums:
+          type: array
+          items:
+            $ref: '#/components/schemas/Album'
+        artists:
+          type: array
+          items:
+            $ref: '#/components/schemas/Artist'
+      required:
+      - tracks
+      - albums
+      - artists
+    Search:
+      allOf:
+      - $ref: '#/components/schemas/Collection'
+      - type: object
+        properties:
+          hasMore:
+            type: boolean
+        required:
+        - hasMore
+    Home:
+      type: object
+      properties:
+        newAlbums:
+          type: array
+          items:
+            $ref: '#/components/schemas/Album'
+        recent:
+          type: array
+          items:
+            $ref: '#/components/schemas/Track'
+      required:
+      - newAlbums
+      - recent
+    Playlist:
+      type: object
+      properties:
+        id:
+          type: string
+          pattern: ^[A-Za-z0-9][A-Za-z0-9_.:+-]{0,159}$
+        name:
+          type: string
+        owner:
+          type: string
+        artworkId:
+          type: string
+        trackCount:
+          type: integer
+          minimum: 0
+        durationMs:
+          type: integer
+          minimum: 0
+        editable:
+          type: boolean
+      required:
+      - id
+      - name
+      - owner
+      - artworkId
+      - trackCount
+      - durationMs
+      - editable
+    PlaylistDetail:
+      allOf:
+      - $ref: '#/components/schemas/Playlist'
+      - type: object
+        properties:
+          tracks:
+            type: array
+            items:
+              $ref: '#/components/schemas/Track'
+          revision:
+            type: string
+        required:
+        - tracks
+        - revision
+    PlaylistNew:
+      type: object
+      properties:
+        name:
+          type: string
+          maxLength: 120
+        ids:
+          type: array
+          items:
+            type: string
+            pattern: ^[A-Za-z0-9][A-Za-z0-9_.:+-]{0,159}$
+          maxItems: 10000
+      required:
+      - name
+    PlaylistRename:
+      type: object
+      properties:
+        name:
+          type: string
+          maxLength: 120
+      required:
+      - name
+    PlaylistAppend:
+      type: object
+      properties:
+        ids:
+          type: array
+          items:
+            type: string
+            pattern: ^[A-Za-z0-9][A-Za-z0-9_.:+-]{0,159}$
+          maxItems: 10000
+          minItems: 1
+      required:
+      - ids
+    PlaylistOrder:
+      type: object
+      properties:
+        ids:
+          type: array
+          items:
+            type: string
+            pattern: ^[A-Za-z0-9][A-Za-z0-9_.:+-]{0,159}$
+          maxItems: 10000
+        revision:
+          type: string
+      required:
+      - ids
+      - revision
+    Settings:
+      type: object
+      properties:
+        streamQuality:
+          $ref: '#/components/schemas/Quality'
+        wifiQuality:
+          $ref: '#/components/schemas/AudioQuality'
+        mobileQuality:
+          $ref: '#/components/schemas/AudioQuality'
+        downloadQuality:
+          $ref: '#/components/schemas/AudioQuality'
+        crossfade: {type: boolean, default: false}
+        scrobble:
+          type: boolean
+      required:
+      - streamQuality
+      - wifiQuality
+      - mobileQuality
+      - downloadQuality
+      - scrobble
+    SettingsChange:
+      type: object
+      properties:
+        streamQuality:
+          $ref: '#/components/schemas/Quality'
+        wifiQuality:
+          $ref: '#/components/schemas/AudioQuality'
+        mobileQuality:
+          $ref: '#/components/schemas/AudioQuality'
+        downloadQuality:
+          $ref: '#/components/schemas/AudioQuality'
+        crossfade: {type: boolean}
+        scrobble:
+          type: boolean
+    PlaybackCursor:
+      type: object
+      properties:
+        revision:
+          type: integer
+          minimum: 0
+        index:
+          type: integer
+          minimum: -1
+        positionMs:
+          type: integer
+          minimum: 0
+        repeat:
+          $ref: '#/components/schemas/Repeat'
+        shuffle:
+          type: boolean
+      required:
+      - revision
+      - index
+      - positionMs
+      - repeat
+      - shuffle
+    PlaybackWrite:
+      allOf:
+      - $ref: '#/components/schemas/PlaybackCursor'
+      - type: object
+        properties:
+          tracks:
+            type: array
+            items:
+              $ref: '#/components/schemas/Track'
+          orderedTrackIds:
+            type: array
+            description: Supply an empty tracks array and the ordered unique IDs to synchronize a whole-library selection exceeding 10,000 tracks.
+            uniqueItems: true
+            items: {type: string}
+        required:
+        - tracks
+    PlaybackProgress:
+      allOf:
+      - $ref: '#/components/schemas/PlaybackCursor'
+      - type: object
+        properties:
+          device:
+            type: string
+          updatedAt:
+            type: integer
+            minimum: 0
+        required:
+        - device
+        - updatedAt
+    Playback:
+      allOf:
+      - $ref: '#/components/schemas/PlaybackWrite'
+      - $ref: '#/components/schemas/PlaybackProgress'
+    PlaybackConflict:
+      allOf:
+      - $ref: '#/components/schemas/Problem'
+      - type: object
+        properties:
+          playback:
+            $ref: '#/components/schemas/Playback'
+        required:
+        - playback
+    Listen:
+      type: object
+      properties:
+        playId:
+          type: string
+          pattern: ^[A-Za-z0-9][A-Za-z0-9_.:+-]{0,159}$
+        track:
+          $ref: '#/components/schemas/Track'
+        listenedMs:
+          type: integer
+          minimum: 0
+        playedAt:
+          type: integer
+          minimum: 0
+      required:
+      - playId
+      - track
+      - listenedMs
+      - playedAt
+    ListenEvent:
+      type: object
+      properties:
+        trackId:
+          type: string
+          pattern: ^[A-Za-z0-9][A-Za-z0-9_.:+-]{0,159}$
+        listenedMs:
+          type: integer
+          minimum: 1
+        playedAt:
+          type: integer
+          minimum: 0
+      required:
+      - trackId
+      - listenedMs
+      - playedAt
+    HistoryPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Listen'
+        hasMore:
+          type: boolean
+      required:
+      - items
+      - hasMore
+    DailyStats:
+      type: object
+      properties:
+        date:
+          type: string
+          format: date
+        plays:
+          type: integer
+          minimum: 0
+        listenedMs:
+          type: integer
+          minimum: 0
+      required:
+      - date
+      - plays
+      - listenedMs
+    TrackStats:
+      type: object
+      properties:
+        track:
+          $ref: '#/components/schemas/Track'
+        plays:
+          type: integer
+          minimum: 0
+        listenedMs:
+          type: integer
+          minimum: 0
+      required:
+      - track
+      - plays
+      - listenedMs
+    ArtistStats:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        plays:
+          type: integer
+          minimum: 0
+        listenedMs:
+          type: integer
+          minimum: 0
+      required:
+      - id
+      - name
+      - plays
+      - listenedMs
+    Stats:
+      type: object
+      properties:
+        audioBytes: {type: integer, minimum: 0, description: Audio payload bytes sent to this account}
+        plays:
+          type: integer
+          minimum: 0
+        trackCount:
+          type: integer
+          minimum: 0
+        listenedMs:
+          type: integer
+          minimum: 0
+        daily:
+          type: array
+          items:
+            $ref: '#/components/schemas/DailyStats'
+        topTracks:
+          type: array
+          items:
+            $ref: '#/components/schemas/TrackStats'
+        topArtists:
+          type: array
+          items:
+            $ref: '#/components/schemas/ArtistStats'
+      required:
+      - plays
+      - trackCount
+      - listenedMs
+      - daily
+      - topTracks
+      - topArtists

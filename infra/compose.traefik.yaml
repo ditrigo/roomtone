@@ -1,0 +1,10 @@
+services:
+  caddy:
+    profiles: [standalone-caddy]
+
+  roomtone:
+    environment:
+      ROOMTONE_PROXY_IP_HEADER: X-Real-IP
+    ports:
+      - "${ROOMTONE_PROXY_BIND:?set ROOMTONE_PROXY_BIND to the private ingress address}:8080:8080"
+    networks: [edge, app, music]

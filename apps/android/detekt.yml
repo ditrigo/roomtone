@@ -1,0 +1,23 @@
+complexity:
+  LongMethod:
+    active: false
+  LongParameterList:
+    ignoreDefaultParameters: true
+    functionThreshold: 9
+    constructorThreshold: 18
+  TooManyFunctions:
+    active: false
+naming:
+  FunctionNaming:
+    ignoreAnnotated: [Composable]
+style:
+  ReturnCount:
+    excludeGuardClauses: true
+  ThrowsCount:
+    excludeGuardClauses: true
+  MagicNumber:
+    active: false
+  MaxLineLength:
+    active: false
+  WildcardImport:
+    active: false

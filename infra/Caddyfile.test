@@ -1,0 +1,7 @@
+import /etc/caddy/Caddyfile
+
+:8081 {
+  reverse_proxy roomtone:8080 {
+    header_up X-Roomtone-Client-IP {remote_host}
+  }
+}

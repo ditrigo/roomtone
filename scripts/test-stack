@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# Commands target the isolated fixture under .local/integration.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+repo="$PWD"
+fixture="${ROOMTONE_FIXTURE_DIR:-$repo/.local/integration}"
+mkdir -p "$fixture"
+fixture="$(realpath "$fixture")"
+envfile="$fixture/compose.env"
+project="${ROOMTONE_TEST_PROJECT:-roomtone-integration}"
+export ROOMTONE_TEST_PASSWORD="${ROOMTONE_TEST_PASSWORD:-Roomtone-e2e-28!}"
+compose() {
+  docker compose --project-name "$project" --env-file "$envfile" \
+    -f "$repo/compose.yaml" -f "$repo/infra/compose.test.yaml" "$@"
+}
+fixture_exec() {
+  COMPOSE_ENV_FILES="$envfile" COMPOSE_PROJECT_NAME="$project" COMPOSE_FILE="$repo/compose.yaml:$repo/infra/compose.test.yaml" "$@"
+}
+wait_http() {
+  local url=$1
+  for ((i=0; i<60; i++)); do
+    if curl -kfsS -o /dev/null --max-time 2 "$url" 2>/dev/null; then return 0; fi
+    sleep 1
+  done
+  compose ps
+  compose logs --tail=70
+  return 1
+}
+case "${1:-}" in
+  prepare)
+    umask 077
+    mkdir -p "$fixture"/{music,imports,roomtone,navidrome}
+    if [[ ! -e "$fixture/key" ]]; then openssl rand -hex 32 >"$fixture/key"; fi
+    if [[ "${ROOMTONE_TEST_EMPTY:-0}" != 1 && ! -e "$fixture/library-made" ]]; then
+      scripts/make-test-library "$fixture/music"
+      touch "$fixture/library-made"
+    fi
+    cat >"$envfile" <<CONFIG
+ROOMTONE_ADMIN=roomtone-admin
+ROOMTONE_DOMAIN=localhost
+ROOMTONE_BIND=127.0.0.1
+ROOMTONE_UID=$(id -u)
+ROOMTONE_GID=$(id -g)
+ROOMTONE_HTTP_PORT=${ROOMTONE_TEST_HTTP_PORT:-18080}
+ROOMTONE_HTTPS_PORT=${ROOMTONE_TEST_HTTPS_PORT:-18443}
+ROOMTONE_TEST_ANDROID_PORT=${ROOMTONE_TEST_ANDROID_PORT:-18082}
+ROOMTONE_IMAGE=$project:local
+MUSIC_DIR=$fixture/music
+MANAGED_MUSIC_DIR=$fixture/imports
+ROOMTONE_TEST_EDGE_SUBNET=${ROOMTONE_TEST_EDGE_SUBNET:-10.233.41.0/24}
+ROOMTONE_TEST_APP_SUBNET=${ROOMTONE_TEST_APP_SUBNET:-10.233.42.0/24}
+ROOMTONE_TEST_MUSIC_SUBNET=${ROOMTONE_TEST_MUSIC_SUBNET:-10.233.43.0/24}
+ROOMTONE_DATA_DIR=$fixture/roomtone
+NAVIDROME_DATA_DIR=$fixture/navidrome
+ROOMTONE_KEY_FILE=$fixture/key
+CONFIG
+    if ! compose exec -T navidrome /app/navidrome user list 2>/dev/null | awk -F, '$2=="roomtone-admin" { found=1 } END { exit !found }'; then
+      fixture_exec python3 scripts/test-user.py ./scripts/setup-owner
+    fi
+    ;;
+  up)
+    "$0" prepare
+    fixture_exec ./scripts/deploy
+    fixture_exec ./scripts/doctor
+    wait_http "https://localhost:${ROOMTONE_TEST_HTTPS_PORT:-18443}/readyz"
+    compose cp caddy:/data/caddy/pki/authorities/local/root.crt "$fixture/caddy-root.crt"
+    ;;
+  down)
+    if [[ -e "$envfile" ]]; then compose down; fi
+    ;;
+  *)
+    printf 'usage: %s {prepare|up|down}\n' "$0" >&2
+    exit 2
+    ;;
+esac

@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# Run only on a fresh CI host. No gh or Docker credentials are used.
+set -euo pipefail
+repo=${1:?owner/repository}
+tag=${2:?release tag}
+previous=${3:-}
+version='^v[0-9]+\.[0-9]+\.[0-9]+$'
+[[ $repo =~ ^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$ && $tag =~ $version ]]
+[[ -z $previous || ($previous =~ $version && $previous != "$tag") ]]
+root=$(cd "$(dirname "$0")/.." && pwd)
+temp=$(mktemp -d)
+export DOCKER_CONFIG=$temp/docker
+mkdir "$DOCKER_CONFIG"
+project=roomtone-public-$$
+cleanup() {
+  for stage in fresh live restore; do
+    if [[ -f "$temp/$stage/roomtone/.env" ]]; then
+      (cd "$temp/$stage/roomtone" && docker compose -p "$project-$stage" down --volumes) || true
+    fi
+  done
+  rm -rf -- "$temp"
+}
+trap cleanup EXIT
+download() (
+  local release=$1
+  mkdir "$temp/$release"
+  cd "$temp/$release"
+  for file in roomtone-{compose,source}.tar.gz{,.sha256}; do
+    curl -q --proto '=https' --proto-redir '=https' --retry 3 -fsSL "https://github.com/$repo/releases/download/$release/$file" -o "$file"
+  done
+  sha256sum -c roomtone-compose.tar.gz.sha256 roomtone-source.tar.gz.sha256
+  gzip -dc roomtone-source.tar.gz > roomtone-source.tar
+  test "$(git get-tar-commit-id <roomtone-source.tar)" = "$(git -C "$root" rev-parse "refs/tags/$release^{commit}")"
+)
+open_bundle() {
+  export COMPOSE_PROJECT_NAME=$project-$1
+  mkdir "$temp/$1"
+  tar -xzf "$temp/$2/roomtone-compose.tar.gz" -C "$temp/$1"
+  cd "$temp/$1/roomtone"
+}
+install() {
+  open_bundle "$1" "$2"
+  export ROOMTONE_TEST_CA=$temp/$1/root.crt
+  ./scripts/init
+  sed -i 's/^ROOMTONE_ADMIN=.*/ROOMTONE_ADMIN=roomtone-admin/;s/^ROOMTONE_HTTP_PORT=.*/ROOMTONE_HTTP_PORT=18780/;s/^ROOMTONE_HTTPS_PORT=.*/ROOMTONE_HTTPS_PORT=18743/' .env
+  ./scripts/deploy --pull --password-file "$temp/password"
+  ./scripts/doctor
+  docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt "$ROOMTONE_TEST_CA"
+  python3 "$root/scripts/upgrade-check.py" "$temp/$1" "$2" seed
+}
+browser() (
+  cd "$root/apps/web"
+  ROOMTONE_RECOVERY_TITLE=Upgrade ./node_modules/.bin/playwright test "$@" --output="$temp/results"
+)
+download "$tag"
+export ROOMTONE_TEST_PASSWORD ROOMTONE_TEST_URL=https://localhost:18743
+ROOMTONE_TEST_PASSWORD=$(openssl rand -hex 20)
+printf '%s\n' "$ROOMTONE_TEST_PASSWORD" >"$temp/password"
+chmod 600 "$temp/password"
+install fresh "$tag"
+browser recovery.spec.ts pairing.spec.ts
+if [[ -z "$previous" ]]; then
+  echo "No previous public bundle. Checking recovery on this release."
+  previous=$tag
+  # The browser changed playback. Seed a separate installation for the recovery check.
+else
+  download "$previous"
+fi
+docker compose down --volumes
+install live "$previous"
+cp .env "$temp/original.env"
+./scripts/maintenance backup --dir "$temp/snapshot"
+./scripts/maintenance verify "$temp"/snapshot/*.tar.gz
+if [[ "$previous" != "$tag" ]]; then
+  tar -xzf "$temp/$tag/roomtone-compose.tar.gz" -C "$temp/live"
+  image=$(python3 -c 'import json; print(json.load(open("release.json"))["image"])')
+  sed -i "s|^ROOMTONE_IMAGE=.*|ROOMTONE_IMAGE=$image|" .env
+  ./scripts/deploy --pull --dry-run --backup
+  ./scripts/deploy --pull --backup
+  ./scripts/doctor
+  python3 "$root/scripts/upgrade-check.py" "$temp/live" "$tag" verify
+  browser recovery.spec.ts
+fi
+docker compose down --volumes
+open_bundle restore "$previous"
+# Restore the original bundle settings, including the previous image.
+cp "$temp/original.env" .env
+mkdir music
+./scripts/maintenance restore "$temp"/snapshot/*.tar.gz
+./scripts/deploy --pull
+python3 "$root/scripts/upgrade-check.py" "$temp/live" "$previous" verify
+browser recovery.spec.ts

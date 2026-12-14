@@ -1,0 +1,10 @@
+{
+  "revision": 7,
+  "tracks": [{
+    "id": "track1", "title": "Night Platform", "artist": "Mara Vale", "artistId": "artist1",
+    "album": "Glass Transit", "albumId": "album1", "artworkId": "art1", "durationMs": 24000,
+    "number": 1, "disc": 1, "format": "flac", "mime": "audio/flac", "bitRate": 800, "favorite": true
+  }],
+  "index": 0, "positionMs": 7500, "repeat": "all", "shuffle": false,
+  "device": "Android", "updatedAt": 1730000001000
+}

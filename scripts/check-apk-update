@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Verify one signed release and optionally its upgrade path from the previous APK.
+set -euo pipefail
+tools="${ANDROID_HOME:?Android SDK required}/build-tools/36.0.0"
+apk=${1:?candidate APK}
+version=${2:?expected version name}
+inspect_apk() {
+  local certificates manifest
+  certificates=$("$tools/apksigner" verify --print-certs "$1")
+  manifest=$("$tools/aapt" dump badging "$1")
+  signer=$(sed -n 's/^Signer #[0-9]* certificate SHA-256 digest: //p' <<<"$certificates")
+  [[ "$signer" =~ ^[0-9a-f]{64}$ ]] || { echo "Expected a single signing certificate." >&2; exit 1; }
+  package=$(sed -n "s/^package: name='\([^']*\)'.*/\1/p" <<<"$manifest")
+  code=$(sed -n "s/^package: .*versionCode='\([0-9]*\)'.*/\1/p" <<<"$manifest")
+  name=$(sed -n "s/^package: .*versionName='\([^']*\)'.*/\1/p" <<<"$manifest")
+  [[ "$package" == com.roomtone.app && "$code" =~ ^[0-9]+$ ]] || { echo "Invalid release package or version code." >&2; exit 1; }
+}
+inspect_apk "$apk"
+[[ "$name" == "$version" ]] || { echo "APK version does not match the tag." >&2; exit 1; }
+if [[ -n "${3:-}" ]]; then
+  candidate_signer=$signer
+  candidate_code=$code
+  inspect_apk "$3"
+  [[ "$candidate_signer" == "$signer" ]] || { echo "Signing certificate changed." >&2; exit 1; }
+  ((candidate_code > code)) || { echo "Increase roomtoneVersionCode before releasing." >&2; exit 1; }
+fi
+echo "Verified signed Roomtone APK $version."

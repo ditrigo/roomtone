@@ -1,0 +1,5 @@
+{
+  "user": {"name": "listener", "role": "listener", "enabled": true},
+  "session": {"id": "test-session", "device": "Android", "createdAt": 1730000000000, "lastSeen": 1730000001000, "expiresAt": 1730003600000, "current": true},
+  "token": "synthetic-test-value"
+}

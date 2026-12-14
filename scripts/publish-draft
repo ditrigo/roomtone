@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Publish only a draft whose complete asset set was read back successfully.
+set -euo pipefail
+tag=${1:?release tag}
+release_dir=$(realpath "${2:?asset directory}")
+test "$(gh release view "$tag" --json isDraft --jq .isDraft)" = true
+files=(roomtone-compose.tar.gz roomtone-audio-sources.tar.gz roomtone-source.tar.gz roomtone-linux-amd64.tar.gz roomtone-linux-arm64.tar.gz)
+if [[ -f "$release_dir/roomtone.apk" ]]; then files+=(roomtone.apk); fi
+assets=()
+for file in "${files[@]}"; do
+  (cd "$release_dir" && test -s "$file" && sha256sum -c "$file.sha256")
+  assets+=("$release_dir/$file" "$release_dir/$file.sha256")
+done
+gh release upload "$tag" --clobber "${assets[@]}"
+check=$(mktemp -d)
+trap 'rm -rf -- "$check"' EXIT
+gh release download "$tag" --dir "$check"
+for asset in "${assets[@]}"; do cmp "$asset" "$check/$(basename "$asset")"; done
+# Refuse to publish stale files left behind by a previous draft.
+test "$(find "$check" -type f | wc -l)" -eq "${#assets[@]}"
+gh release view "$tag" --json body --jq .body >"$check/notes"
+if [[ ! -f "$release_dir/roomtone.apk" ]]; then
+  printf '\nThis server release does not include a signed Android APK.\n' >>"$check/notes"
+fi
+gh release edit "$tag" --notes-file "$check/notes" --draft=false
