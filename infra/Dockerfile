@@ -20,7 +20,7 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
 RUN --mount=type=cache,target=/go/pkg/mod ./tools/notices > /third-party-go.txt
 
 # Ship the decoder and its runtime libraries from the same pinned image as the scanner.
-FROM deluan/navidrome:0.65.0@sha256:9e53a54af883627d7c4ca54a7a11c804e4b89844544eb715656fa93badce0ce4 AS decoder
+FROM deluan/navidrome:0.66.0@sha256:3df0fca81d2b81d3ccff31ab654dff091f87925aaf88ff1724fc4a6baed2e04f AS decoder
 RUN set -eu; mkdir -p /decoder/usr/bin; cp /usr/bin/ffmpeg /decoder/usr/bin/; \
     ldd /usr/bin/ffmpeg | awk '{for (i=1;i<=NF;i++) if ($i ~ /^\//) print $i}' | sort -u | \
     while read -r lib; do mkdir -p "/decoder$(dirname "$lib")"; cp -L "$lib" "/decoder$lib"; done
