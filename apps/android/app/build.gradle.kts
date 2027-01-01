@@ -118,7 +118,7 @@ dependencies {
     implementation("androidx.navigation:navigation-compose:2.9.7")
     implementation("androidx.core:core-ktx:1.17.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
-    implementation("com.squareup.okhttp3:okhttp:5.3.2")
+    implementation("com.squareup.okhttp3:okhttp:5.5.1")
     implementation("com.google.guava:guava:33.8.0-android")
     implementation("com.google.zxing:core:3.5.4")
     implementation("io.coil-kt.coil3:coil-compose:3.3.0")
